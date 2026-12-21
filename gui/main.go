@@ -99,13 +99,13 @@ func (s Status) checkError(endpointIPs []string) string {
 			var other []string
 			for _, ip := range strings.Split(missing, ", ") {
 				if slices.Contains(endpointIPs, ip) {
-					details = append(details, "Нет разрешения для адреса сервера лицензий "+ip)
+					details = append(details, "Нет разрешения для адреса сервера лицензий")
 				} else {
 					other = append(other, ip)
 				}
 			}
 			if len(other) != 0 {
-				details = append(details, "Нет разрешения для адресов: "+strings.Join(other, ", "))
+				details = append(details, "Разрешены не все адреса")
 			}
 		} else if c.Detail != "" {
 			details = append(details, c.Detail)

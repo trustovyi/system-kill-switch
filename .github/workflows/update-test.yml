@@ -25,6 +25,11 @@ jobs:
           cache-dependency-path: |
             go.sum
             gui/go.sum
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.0.0
+          path: baseline
+          persist-credentials: false
       - name: Build 1.0.0 and test 1.0.1 Windows ZIPs (${{ matrix.label }})
         run: |
           set -eu
@@ -36,8 +41,11 @@ jobs:
             export PATH="/tmp/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
             export CC=aarch64-w64-mingw32-clang CXX=aarch64-w64-mingw32-clang++
           fi
+          root="$PWD"
           mkdir -p dist
           for VER in 1.0.0 1.0.1; do
+            cd "$root"
+            if [[ "$VER" == 1.0.0 ]]; then cd baseline; fi
             rm -rf "build/System Kill Switch"
             mkdir -p "build/System Kill Switch"
             "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
@@ -47,7 +55,7 @@ jobs:
               "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
               GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -H windowsgui" -o "../build/System Kill Switch/systemkillswitch-app.exe" .
             )
-            (cd build && 7z a "../dist/System-Kill-Switch-$VER-windows-${{ matrix.label }}.zip" "System Kill Switch" >/dev/null)
+            (cd build && 7z a "$root/dist/System-Kill-Switch-$VER-windows-${{ matrix.label }}.zip" "System Kill Switch" >/dev/null)
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -146,15 +154,22 @@ jobs:
         run: |
           go test -v ./...
           (cd gui && go test -v ./...)
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.0.0
+          path: baseline
+          persist-credentials: false
       - name: Build 1.0.0 and test 1.0.1 macOS bundles and verify 1.0.0 -> 1.0.1 auto-update
         run: |
           set -euo pipefail
-          SKS_LDFLAGS="-X main.version=1.0.0" DMG_LAYOUT=0 bash scripts/build-macos.sh 1.0.0
+          pushd baseline
+          DMG_LAYOUT=0 bash scripts/build-macos.sh 1.0.0
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' 'build/System Kill Switch.app/Contents/Info.plist')" = "System Kill Switch"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' 'build/System Kill Switch.app/Contents/Info.plist')" = "System Kill Switch"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' 'build/System Kill Switch.app/Contents/Info.plist')" = "io.github.systemkillswitch"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' 'build/System Kill Switch.app/Contents/Info.plist')" = "systemkillswitch-app"
           cp dist/System-Kill-Switch-macos.zip /tmp/sks-1.0.0-macos.zip
+          popd
           SKS_LDFLAGS="-X main.version=1.0.1" DMG_LAYOUT=0 bash scripts/build-macos.sh 1.0.1
           SKS_OLD=/tmp/sks-1.0.0-macos.zip SKS_OLD_VERSION=1.0.0 SKS_NEW_VERSION=1.0.1 SKS_PACKAGE="$PWD/dist/System-Kill-Switch-macos.dmg" \
             go test -v -count=1 -run '^TestMacUpgrade$' .

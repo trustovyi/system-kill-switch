@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/trustovyi/system-kill-switch/gui/license"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/trustovyi/system-kill-switch/gui/license"
 )
 
 func TestRUToggle(t *testing.T) {
@@ -39,5 +41,26 @@ func TestAddressCount(t *testing.T) {
 		if addressCount(n) != want {
 			t.Error(n)
 		}
+	}
+}
+
+func TestRUPreferenceSurvivesRestart(t *testing.T) {
+	store := license.NewStore(filepath.Join(t.TempDir(), "license.json"))
+	session, err := license.NewSession(license.Client{}, store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefs := session.View().Preferences
+	prefs.DisableRU = true
+	if err := session.SavePreferences(prefs); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := license.NewSession(license.Client{}, store, []string{"192.0.2.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := restarted.View().Preferences
+	if !restored.DisableRU || len(restored.OwnAddresses) != 0 {
+		t.Fatal("lost preference or exposed built-in address")
 	}
 }

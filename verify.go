@@ -76,7 +76,7 @@ func verifyRules(applied, direct []netip.Prefix) []Check {
 	}
 	c := Check{Name: fmt.Sprintf("Разрешённые IP на месте (%d)", len(applied)), OK: len(missing) == 0}
 	if len(missing) > 0 {
-		c.Detail = "нет в правилах: " + strings.Join(missing, ", ")
+		c.Detail = fmt.Sprintf("Отсутствуют разрешения для %d адресов", len(missing))
 	}
 	checks = append(checks, c)
 	if len(direct) > 0 {

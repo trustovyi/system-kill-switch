@@ -95,9 +95,10 @@ func main() {
 			exitOn(refreshSubscription(&cfg))
 		}
 		_, cfg.Entries, _, _ = resolveServers(cfg.Servers)
-		exitOn(saveConfig(cfg))
 		if cfg.Enabled {
 			exitOn(turnOn(cfg))
+		} else {
+			exitOn(saveConfig(cfg))
 		}
 	case "setup-updates":
 		if !installedBundle() && !canMigrateBundle() {
@@ -443,7 +444,7 @@ func printStatus(cfg Config) {
 	}
 	srv := "не заданы"
 	if len(cfg.Servers) > 0 {
-		srv = strings.Join(cfg.Servers, ", ")
+		srv = fmt.Sprint(len(cfg.Servers))
 	}
 	lan := "разрешена"
 	if !cfg.AllowLAN {
