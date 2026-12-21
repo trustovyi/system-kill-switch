@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=System Kill Switch
+Comment=Интернет только через VPN
+Exec=/opt/system-kill-switch/systemkillswitch-app
+Icon=/opt/system-kill-switch/Icon.png
+Categories=Network;Security;
+Terminal=false

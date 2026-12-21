@@ -1,0 +1,157 @@
+name: Windows and macOS tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: amd64, label: x64 }
+          - { runner: ubuntu-22.04, arch: arm64, label: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: |
+            go.sum
+            gui/go.sum
+      - name: Build 1.0.0 and test 1.0.1 Windows ZIPs (${{ matrix.label }})
+        run: |
+          set -eu
+          go install github.com/tc-hib/go-winres@v0.3.3
+          if [[ '${{ matrix.arch }}' == arm64 ]]; then
+            curl -fsSL --retry 3 https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz -o /tmp/llvm.tar.xz
+            echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  /tmp/llvm.tar.xz" | sha256sum -c -
+            tar -C /tmp -xf /tmp/llvm.tar.xz
+            export PATH="/tmp/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
+            export CC=aarch64-w64-mingw32-clang CXX=aarch64-w64-mingw32-clang++
+          fi
+          mkdir -p dist
+          for VER in 1.0.0 1.0.1; do
+            rm -rf "build/System Kill Switch"
+            mkdir -p "build/System Kill Switch"
+            "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
+            GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$VER" -o "build/System Kill Switch/systemkillswitch.exe" .
+            (
+              cd gui
+              "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
+              GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -H windowsgui" -o "../build/System Kill Switch/systemkillswitch-app.exe" .
+            )
+            (cd build && 7z a "../dist/System-Kill-Switch-$VER-windows-${{ matrix.label }}.zip" "System Kill Switch" >/dev/null)
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-win-${{ matrix.label }}
+          path: dist/System-Kill-Switch-*-windows-${{ matrix.label }}.zip
+
+  windows-e2e:
+    needs: build-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: amd64, label: x64, legacy_arch: amd64, legacy_sha: '36fb1ef2549b4cf1c0d0d52bdf1e954fae1ad8448bbd3515b29dc582274d1d73' }
+          - { runner: windows-11-arm, arch: arm64, label: arm64, legacy_arch: arm64, legacy_sha: '58ab632d8ceb5baa3d3746a32bfb91311c66b7f91f162565074f60554d4e0fef' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: |
+            go.sum
+            gui/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-win-${{ matrix.label }}
+          path: dist
+      - name: Download verified legacy vpnlock v0.9.0 and unpack 1.0.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.9.0/vpnlock-windows-${{ matrix.legacy_arch }}.zip"
+          Invoke-WebRequest -Uri $url -OutFile legacy-090.zip
+          $got = (Get-FileHash legacy-090.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($got -ne '${{ matrix.legacy_sha }}') { throw "legacy v0.9.0 hash mismatch: $got" }
+          Expand-Archive -Path legacy-090.zip -DestinationPath legacy090 -Force
+          Expand-Archive -Path "dist\System-Kill-Switch-1.0.0-windows-${{ matrix.label }}.zip" -DestinationPath v100 -Force
+      - name: Scenario 1 - Clean install (ZIP in Downloads -> Enable -> Program Files + Start Menu + Service)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CGO_ENABLED = '0'
+          $env:SKS_ENABLE_FLOW = '1'
+          $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.0-windows-${{ matrix.label }}.zip").Path
+          go test -v -count=1 -run '^TestWindowsDownloadsEnableFlow$' .
+          if ($LASTEXITCODE) { throw 'Clean install flow failed' }
+      - name: Scenario 2 - Zero-gap migration over active vpnlock 0.9.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CGO_ENABLED = '0'
+          $env:SKS_LEGACY_FLOW = '1'
+          $env:SKS_LEGACY_DIR = (Resolve-Path 'legacy090/vpnlock').Path
+          $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.0-windows-${{ matrix.label }}.zip").Path
+          go test -v -count=1 -run '^TestWindowsMigrateFromLegacyVpnlock090$' .
+          if ($LASTEXITCODE) { throw 'Legacy vpnlock 0.9.0 migration failed' }
+      - name: Scenario 3 - Unit tests and auto-update 1.0.0 -> test 1.0.1 (closed and open GUI)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CGO_ENABLED = '0'
+          $env:SKS_OLD = (Resolve-Path 'v100/System Kill Switch').Path
+          $env:SKS_OLD_VERSION = '1.0.0'
+          $env:SKS_NEW_VERSION = '1.0.1'
+          $env:SKS_NEW_DIR = (Resolve-Path 'v100/System Kill Switch').Path
+          $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.1-windows-${{ matrix.label }}.zip").Path
+          $rule = New-NetFirewallRule -DisplayName "System Kill Switch test" -Group "SystemKillSwitch" -Direction Outbound -Action Block -RemoteAddress 192.0.2.1
+          try {
+            go test -v ./...
+            if ($LASTEXITCODE) { throw 'root tests failed' }
+            if ((Get-NetFirewallRule -Name $rule.Name).Enabled -ne 'True') { throw 'firewall rule lost' }
+          } finally {
+            Remove-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue
+          }
+
+  macos-regression:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: |
+            go.sum
+            gui/go.sum
+      - name: Unit tests, license/legacy migration tests, and GUI auto-update tests
+        run: |
+          go test -v ./...
+          (cd gui && go test -v ./...)
+      - name: Build 1.0.0 and test 1.0.1 macOS bundles and verify 1.0.0 -> 1.0.1 auto-update
+        run: |
+          set -euo pipefail
+          DMG_LAYOUT=0 bash scripts/build-macos.sh 1.0.0
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' 'build/System Kill Switch.app/Contents/Info.plist')" = "System Kill Switch"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' 'build/System Kill Switch.app/Contents/Info.plist')" = "System Kill Switch"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' 'build/System Kill Switch.app/Contents/Info.plist')" = "io.github.systemkillswitch"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' 'build/System Kill Switch.app/Contents/Info.plist')" = "systemkillswitch-app"
+          cp dist/System-Kill-Switch-macos.zip /tmp/sks-1.0.0-macos.zip
+          SKS_LDFLAGS="-X main.version=1.0.1" DMG_LAYOUT=0 bash scripts/build-macos.sh 1.0.1
+          SKS_OLD=/tmp/sks-1.0.0-macos.zip SKS_OLD_VERSION=1.0.0 SKS_NEW_VERSION=1.0.1 SKS_PACKAGE="$PWD/dist/System-Kill-Switch-macos.dmg" \
+            go test -v -count=1 -run '^TestMacUpgrade$' .
