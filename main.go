@@ -19,7 +19,7 @@ import (
 	"github.com/trustovyi/system-kill-switch/internal/boot"
 )
 
-var version = "1.0.0"
+var version = "1.0.1"
 
 func usage() {
 	fmt.Print(`System Kill Switch (` + version + `) — интернет только через VPN
@@ -182,7 +182,11 @@ func main() {
 		usage()
 	case "device-id":
 		// The GUI uses the same hashed identity without elevating privileges.
-		fmt.Println(deviceHWID())
+		id := deviceHWID()
+		if id == "" {
+			os.Exit(1)
+		}
+		fmt.Println(id)
 	case "-v", "--version", "version":
 		fmt.Println(version)
 	default:

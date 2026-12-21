@@ -205,6 +205,9 @@ func TestWindowsDownloadsEnableFlow(t *testing.T) {
 
 	unzipToDir(t, pkg, downloads)
 	srcDir := filepath.Join(downloads, "System Kill Switch")
+	if err := os.WriteFile(filepath.Join(srcDir, "opengl32.dll"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	srcCore := filepath.Join(srcDir, "systemkillswitch.exe")
 	srcGui := filepath.Join(srcDir, "systemkillswitch-app.exe")
 	if out, err := exec.Command(srcCore, "--version").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != version {
@@ -229,6 +232,9 @@ New-NetFirewallRule -DisplayName 'SystemKillSwitch: block IPv4 outside VPN #1' -
 	}
 
 	dstCore := filepath.Join(progDir, "systemkillswitch.exe")
+	if b, err := os.ReadFile(filepath.Join(progDir, "opengl32.dll")); err != nil || string(b) != "fixture" {
+		t.Fatal("missing app-local Mesa")
+	}
 	dstGui := filepath.Join(progDir, "systemkillswitch-app.exe")
 	if err := checkCore(dstCore, version); err != nil {
 		t.Fatalf("migrated core check failed: %v", err)

@@ -10,6 +10,7 @@ import (
 var ErrStorage = errors.New("Не удалось сохранить настройки System Kill Switch")
 
 type Preferences struct {
+	DisableRU    bool     `json:"disable_ru,omitempty"`
 	OwnAddresses []string `json:"own_addresses"`
 	LANOverride  *bool    `json:"lan_override,omitempty"`
 }

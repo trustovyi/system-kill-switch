@@ -244,7 +244,7 @@ func TestWindowsGenOnScriptRules(t *testing.T) {
 		t.Error("посторонние строки из Plan попали в PowerShell-скрипт")
 	}
 
-	remove := strings.Index(script, "Get-NetFirewallRule -Group 'SystemKillSwitch' -ErrorAction SilentlyContinue | Remove-NetFirewallRule")
+	remove := strings.Index(script, "$old | Remove-NetFirewallRule")
 	create := strings.Index(script, "New-NetFirewallRule")
 	adapters := strings.Index(script, "Get-NetAdapter -Physical")
 	if remove < 0 || create < 0 || adapters < 0 {
@@ -253,8 +253,8 @@ func TestWindowsGenOnScriptRules(t *testing.T) {
 	if !(adapters < remove) {
 		t.Error("проверка физических адаптеров должна идти до удаления старых правил")
 	}
-	if !(remove < create) {
-		t.Error("старые правила SystemKillSwitch должны удаляться до создания новых")
+	if remove < strings.LastIndex(script, "New-NetFirewallRule") || strings.Index(script, "$old = @(") >= create {
+		t.Error("snapshot old rules before creation, retire only after all replacements")
 	}
 	if strings.Count(script, "Remove-NetFirewallRule") != 1 {
 		t.Errorf("Remove-NetFirewallRule должен встречаться один раз, встретился %d", strings.Count(script, "Remove-NetFirewallRule"))
@@ -470,5 +470,28 @@ func TestWindowsParseWinRangesIPv4IPv6(t *testing.T) {
 	}
 	if rs[1].lo != netip.MustParseAddr("2001:db8::1") || rs[1].hi != netip.MustParseAddr("2001:db8::ff") {
 		t.Errorf("неверный IPv6-диапазон: %+v", rs[1])
+	}
+}
+
+func TestCountryToggleKeepsExplicitExceptions(t *testing.T) {
+	p := Plan{Servers: testPrefixes(t, "192.0.2.1/32", "192.0.2.2/32", "192.0.2.3/32"), AllowLAN: true}
+	for _, on := range []bool{true, false, true} {
+		p.Direct = nil
+		if on {
+			p.Direct = testPrefixes(t, "192.0.2.0/24")
+		}
+		nft, pf := GenNft(p), GenPf(p)
+		blocked := complement(p.allowedPrefixes(), true)
+		if strings.Contains(nft, "@direct4 accept") != on || strings.Contains(pf, "pass out quick to <"+pfDirectTable+">") != on || addrInRanges(blocked, "192.0.2.99") == on {
+			t.Fatal("country exception mismatch")
+		}
+		for _, ip := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
+			if !strings.Contains(nft, ip) || !strings.Contains(pf, ip) || addrInRanges(blocked, ip) {
+				t.Fatal("explicit exception lost")
+			}
+		}
+		if !addrInRanges(blocked, "198.51.100.1") || !strings.Contains(pf, "block return out quick all") || !strings.Contains(nft, "counter reject") {
+			t.Fatal("default block lost")
+		}
 	}
 }

@@ -15,7 +15,7 @@ func TestDeviceHWIDPreservesLegacyPrefix(t *testing.T) {
 	sum := sha256.Sum256([]byte("vpnlock-hwid:" + machineID()))
 	want := hex.EncodeToString(sum[:])[:32]
 	if got := deviceHWID(); got != want {
-		t.Fatalf("deviceHWID() = %q, want %q (must keep legacy vpnlock-hwid prefix to avoid consuming a second license slot)", got, want)
+		t.Fatal("legacy device hash changed")
 	}
 }
 

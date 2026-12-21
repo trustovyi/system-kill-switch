@@ -146,7 +146,7 @@ func GenWinOn(p Plan) string {
 	b.WriteString("if ($off) { Write-Error (\"Брандмауэр Windows выключен для профилей: \" + ($off -join ', ') + \". Включите его.\") }\n")
 	b.WriteString("$phys = @(Get-NetAdapter -Physical | ForEach-Object { $_.Name })\n")
 	b.WriteString("if ($phys.Count -eq 0) { Write-Error 'Не найдено физических сетевых адаптеров' }\n")
-	fmt.Fprintf(&b, "Get-NetFirewallRule -Group '%s' -ErrorAction SilentlyContinue | Remove-NetFirewallRule\n", winGroup)
+	fmt.Fprintf(&b, "$old = @(Get-NetFirewallRule -Group '%s' -ErrorAction SilentlyContinue)\n", winGroup)
 	// по 1000 диапазонов на правило — у брандмауэра Windows есть предел на размер одного правила
 	for _, fam := range []struct {
 		name string
@@ -160,6 +160,7 @@ func GenWinOn(p Plan) string {
 			fmt.Fprintf(&b, "New-NetFirewallRule -DisplayName 'System Kill Switch: block %s outside VPN #%d' -Group '%s' -Direction Outbound -Action Block -InterfaceAlias $phys -RemoteAddress @(%s) | Out-Null\n", fam.name, i/1000+1, winGroup, fmtRanges(fam.rs[i:j]))
 		}
 	}
+	b.WriteString("if ($old.Count) { $old | Remove-NetFirewallRule }\n")
 	return b.String()
 }
 

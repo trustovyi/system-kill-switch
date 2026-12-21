@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/trustovyi/system-kill-switch/internal/identity"
 	"net"
 	"os"
 	"os/exec"
@@ -288,7 +289,7 @@ func device() license.Device {
 		return strings.TrimSpace(string(data))
 	}
 	name, _ := os.Hostname()
-	return license.Device{ID: read("device-id"), Name: name, OS: runtime.GOOS, AppVersion: read("--version")}
+	return license.Device{ID: identity.ID(), Name: name, OS: runtime.GOOS, AppVersion: read("--version")}
 }
 
 func main() {
