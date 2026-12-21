@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/trustovyi/system-kill-switch/internal/identity"
 	"net"
 	"os"
 	"os/exec"
@@ -98,13 +99,13 @@ func (s Status) checkError(endpointIPs []string) string {
 			var other []string
 			for _, ip := range strings.Split(missing, ", ") {
 				if slices.Contains(endpointIPs, ip) {
-					details = append(details, "Нет разрешения для адреса сервера лицензий "+ip)
+					details = append(details, "Нет разрешения для адреса сервера лицензий")
 				} else {
 					other = append(other, ip)
 				}
 			}
 			if len(other) != 0 {
-				details = append(details, "Нет разрешения для адресов: "+strings.Join(other, ", "))
+				details = append(details, "Разрешены не все адреса")
 			}
 		} else if c.Detail != "" {
 			details = append(details, c.Detail)
@@ -288,7 +289,7 @@ func device() license.Device {
 		return strings.TrimSpace(string(data))
 	}
 	name, _ := os.Hostname()
-	return license.Device{ID: read("device-id"), Name: name, OS: runtime.GOOS, AppVersion: read("--version")}
+	return license.Device{ID: identity.ID(), Name: name, OS: runtime.GOOS, AppVersion: read("--version")}
 }
 
 func main() {

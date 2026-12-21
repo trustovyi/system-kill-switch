@@ -19,7 +19,7 @@ import (
 	"github.com/trustovyi/system-kill-switch/internal/boot"
 )
 
-var version = "1.0.0"
+var version = "1.0.1"
 
 func usage() {
 	fmt.Print(`System Kill Switch (` + version + `) — интернет только через VPN
@@ -95,9 +95,10 @@ func main() {
 			exitOn(refreshSubscription(&cfg))
 		}
 		_, cfg.Entries, _, _ = resolveServers(cfg.Servers)
-		exitOn(saveConfig(cfg))
 		if cfg.Enabled {
 			exitOn(turnOn(cfg))
+		} else {
+			exitOn(saveConfig(cfg))
 		}
 	case "setup-updates":
 		if !installedBundle() && !canMigrateBundle() {
@@ -182,7 +183,11 @@ func main() {
 		usage()
 	case "device-id":
 		// The GUI uses the same hashed identity without elevating privileges.
-		fmt.Println(deviceHWID())
+		id := deviceHWID()
+		if id == "" {
+			os.Exit(1)
+		}
+		fmt.Println(id)
 	case "-v", "--version", "version":
 		fmt.Println(version)
 	default:
@@ -439,7 +444,7 @@ func printStatus(cfg Config) {
 	}
 	srv := "не заданы"
 	if len(cfg.Servers) > 0 {
-		srv = strings.Join(cfg.Servers, ", ")
+		srv = fmt.Sprint(len(cfg.Servers))
 	}
 	lan := "разрешена"
 	if !cfg.AllowLAN {

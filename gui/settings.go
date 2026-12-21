@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -25,6 +26,8 @@ type advancedUI struct {
 	own      []string
 	lan      *settingSwitch
 	lanDirty bool
+	ru       *settingSwitch
+	count    *widget.Label
 	live     map[string]EntryStatus
 	add      *widget.Entry
 	addBtn   *widget.Button
@@ -54,6 +57,25 @@ func (u *ui) openAdvanced() {
 		a.lanDirty = a.lan.Checked != u.allowLAN()
 		a.refresh()
 	}
+	a.ru = newSwitch()
+	a.ru.SetChecked(!u.session.View().Preferences.DisableRU)
+	a.ru.OnChanged = func(on bool) {
+		prefs := u.session.View().Preferences
+		if prefs.DisableRU != on {
+			return
+		}
+		prefs.DisableRU = !on
+		if err := u.session.SavePreferences(prefs); err != nil {
+			u.licenseError = err.Error()
+			a.ru.SetChecked(!prefs.DisableRU)
+			u.render()
+			return
+		}
+		u.licenseError = ""
+		u.applyPending()
+	}
+	a.count = small("")
+	a.count.SizeName = theme.SizeNameCaptionText
 	a.add = widget.NewEntry()
 	a.add.SetPlaceHolder("IP, подсеть, домен или строка прокси")
 	a.add.OnSubmitted = func(string) { a.addEntries() }
@@ -73,8 +95,9 @@ func (u *ui) openAdvanced() {
 	a.win.SetFixedSize(true)
 	rows := container.New(layout.NewCustomPaddedVBoxLayout(8),
 		container.NewBorder(nil, nil, nil, a.lan, settingText("Локальная сеть", "Принтер, роутер, устройства дома")),
+		container.NewBorder(nil, nil, nil, a.ru, bold("RU-сайты в обход защиты")),
 		u.updateSetting(), widget.NewSeparator(), settingText("Свои адреса", "IP Адреса, которые открываются при включённой защите."),
-		container.NewBorder(nil, nil, nil, a.addBtn, a.add), a.addErr, a.scroll, a.save,
+		container.NewBorder(nil, nil, nil, a.addBtn, a.add), a.count, a.addErr, a.scroll, a.save,
 		widget.NewSeparator(), container.NewVBox(unlink, u.versionLabel()))
 	a.win.SetContent(container.NewThemeOverride(container.New(layout.NewCustomPaddedLayout(8, 8, 12, 12), rows), &settingsTheme{windowStyle: base}))
 	a.rebuild()
@@ -93,6 +116,12 @@ func (a *advancedUI) refresh() {
 		a.lan.SetChecked(a.u.allowLAN())
 	}
 	enabled(a.lan, edit)
+	view := a.u.session.View()
+	a.ru.SetChecked(!view.Preferences.DisableRU)
+	enabled(a.ru, edit)
+	view.Preferences.OwnAddresses = nil
+	builtin, _ := settings(view)
+	a.count.SetText(addressCount(len(builtin.servers)))
 	enabled(a.add, edit)
 	enabled(a.addBtn, edit)
 	enabled(a.save, edit && dirty)
@@ -200,7 +229,8 @@ func (a *advancedUI) saveSettings() {
 	if !a.editable() {
 		return
 	}
-	prefs := license.Preferences{OwnAddresses: slices.Clone(a.own), LANOverride: u.session.View().Preferences.LANOverride}
+	prefs := u.session.View().Preferences
+	prefs.OwnAddresses = slices.Clone(a.own)
 	if a.lanDirty {
 		value := a.lan.Checked
 		prefs.LANOverride = &value
@@ -239,6 +269,9 @@ func settings(view license.View) (coreSettings, error) {
 		code := strings.ToLower(raw)
 		if len(code) != 2 || code[0] < 'a' || code[0] > 'z' || code[1] < 'a' || code[1] > 'z' {
 			return coreSettings{}, errSettings
+		}
+		if code == "ru" && view.Preferences.DisableRU {
+			continue
 		}
 		cfg.direct = append(cfg.direct, code)
 	}
@@ -365,7 +398,11 @@ func (u *ui) runCore(message string, args ...string) {
 func (u *ui) runCoreThen(message string, done func(), args ...string) {
 	if args[0] == "on" || args[0] == "set" || args[0] == "migrate-legacy" {
 		v := u.session.View()
-		if len(u.st.Direct) > 0 || (v.Account.Status == license.Active && len(v.Settings.Direct) > 0) {
+		needsGeo := len(u.st.Direct) > 0
+		if i := slices.Index(args, "--direct"); i >= 0 && i+1 < len(args) {
+			needsGeo = args[i+1] != "none"
+		}
+		if needsGeo {
 			if v.GeoVersion == "" {
 				u.coreError = geoip.ErrMissing.Error()
 				u.render()
@@ -441,4 +478,16 @@ func (a *advancedUI) unlinkConfirmed() {
 		return
 	}
 	u.deactivate()
+}
+
+func addressCount(n int) string {
+	if n%100 < 11 || n%100 > 14 {
+		switch n % 10 {
+		case 1:
+			return fmt.Sprintf("Добавлен %d адрес", n)
+		case 2, 3, 4:
+			return fmt.Sprintf("Добавлено %d адреса", n)
+		}
+	}
+	return fmt.Sprintf("Добавлено %d адресов", n)
 }

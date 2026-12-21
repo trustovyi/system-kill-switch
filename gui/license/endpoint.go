@@ -31,11 +31,11 @@ func sharedAddress(ip netip.Addr) bool {
 
 func (c Client) allowEndpoint(ip netip.Addr) bool {
 	if sharedAddress(ip) {
-		log.Printf("system-kill-switch: пропущен IP API из диапазона общего CDN: %s", ip)
+		log.Print("system-kill-switch: пропущен IP API из диапазона общего CDN")
 		return false
 	}
 	if !c.dedicated[ip] {
-		log.Printf("system-kill-switch: пропущен IP API вне списка выделенных адресов: %s", ip)
+		log.Print("system-kill-switch: пропущен IP API вне списка выделенных адресов")
 		return false
 	}
 	return true
@@ -57,13 +57,13 @@ func FilterServerAllow(addresses []string) []string {
 next:
 	for _, raw := range addresses {
 		if ip, err := netip.ParseAddr(raw); err == nil && sharedAddress(ip) {
-			log.Printf("system-kill-switch: пропущен адрес из диапазона общего CDN: %s", raw)
+			log.Print("system-kill-switch: пропущен адрес из диапазона общего CDN")
 			continue
 		}
 		if candidate, err := netip.ParsePrefix(raw); err == nil {
 			for _, prefix := range sharedCDN {
 				if candidate.Overlaps(prefix) {
-					log.Printf("system-kill-switch: пропущена подсеть, пересекающая общий CDN: %s", raw)
+					log.Print("system-kill-switch: пропущена подсеть, пересекающая общий CDN")
 					continue next
 				}
 			}

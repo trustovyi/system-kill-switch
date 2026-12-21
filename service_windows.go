@@ -129,9 +129,12 @@ func migrateWindowsBundle(srcDir, dstDir, v, shortcutPath string) error {
 
 func installWindowsFromDir(srcDir, dstDir, v string) error {
 	return installWindowsFiles(dstDir, func(stage string) error {
-		for _, name := range windowsBundleNames {
+		for _, name := range append([]string{"opengl32.dll"}, windowsBundleNames...) {
 			srcPath := filepath.Join(srcDir, name)
 			st, err := os.Lstat(srcPath)
+			if name == "opengl32.dll" && os.IsNotExist(err) {
+				continue
+			}
 			if err != nil || !st.Mode().IsRegular() || st.Size() > 256<<20 {
 				return update.Invalid
 			}
@@ -249,7 +252,11 @@ func installWindowsFiles(dir string, populate func(stage string) error, v string
 		existed bool
 	}
 	var moved []swapped
-	for _, name := range windowsBundleNames {
+	names := windowsBundleNames
+	if update.Exists(filepath.Join(stage, "opengl32.dll")) {
+		names = append([]string{"opengl32.dll"}, names...)
+	}
+	for _, name := range names {
 		dst := filepath.Join(dir, name)
 		existed := update.Exists(dst)
 		if existed {

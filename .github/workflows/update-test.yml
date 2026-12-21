@@ -25,6 +25,11 @@ jobs:
           cache-dependency-path: |
             go.sum
             gui/go.sum
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.0.0
+          path: baseline
+          persist-credentials: false
       - name: Build 1.0.0 and test 1.0.1 Windows ZIPs (${{ matrix.label }})
         run: |
           set -eu
@@ -36,8 +41,11 @@ jobs:
             export PATH="/tmp/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
             export CC=aarch64-w64-mingw32-clang CXX=aarch64-w64-mingw32-clang++
           fi
+          root="$PWD"
           mkdir -p dist
           for VER in 1.0.0 1.0.1; do
+            cd "$root"
+            if [[ "$VER" == 1.0.0 ]]; then cd baseline; fi
             rm -rf "build/System Kill Switch"
             mkdir -p "build/System Kill Switch"
             "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
@@ -47,7 +55,7 @@ jobs:
               "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
               GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -H windowsgui" -o "../build/System Kill Switch/systemkillswitch-app.exe" .
             )
-            (cd build && 7z a "../dist/System-Kill-Switch-$VER-windows-${{ matrix.label }}.zip" "System Kill Switch" >/dev/null)
+            (cd build && 7z a "$root/dist/System-Kill-Switch-$VER-windows-${{ matrix.label }}.zip" "System Kill Switch" >/dev/null)
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -74,6 +82,8 @@ jobs:
           cache-dependency-path: |
             go.sum
             gui/go.sum
+      - name: Verify legacy hash without WMIC or reg on PATH
+        run: go test -count=1 -run '^TestWithoutWMIC$' ./internal/identity
       - uses: actions/download-artifact@v4
         with:
           name: test-win-${{ matrix.label }}
@@ -94,7 +104,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $env:CGO_ENABLED = '0'
           $env:SKS_ENABLE_FLOW = '1'
-          $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.0-windows-${{ matrix.label }}.zip").Path
+          $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.1-windows-${{ matrix.label }}.zip").Path
           go test -v -count=1 -run '^TestWindowsDownloadsEnableFlow$' .
           if ($LASTEXITCODE) { throw 'Clean install flow failed' }
       - name: Scenario 2 - Zero-gap migration over active vpnlock 0.9.0
@@ -104,7 +114,7 @@ jobs:
           $env:CGO_ENABLED = '0'
           $env:SKS_LEGACY_FLOW = '1'
           $env:SKS_LEGACY_DIR = (Resolve-Path 'legacy090/vpnlock').Path
-          $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.0-windows-${{ matrix.label }}.zip").Path
+          $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.1-windows-${{ matrix.label }}.zip").Path
           go test -v -count=1 -run '^TestWindowsMigrateFromLegacyVpnlock090$' .
           if ($LASTEXITCODE) { throw 'Legacy vpnlock 0.9.0 migration failed' }
       - name: Scenario 3 - Unit tests and auto-update 1.0.0 -> test 1.0.1 (closed and open GUI)
@@ -115,7 +125,8 @@ jobs:
           $env:SKS_OLD = (Resolve-Path 'v100/System Kill Switch').Path
           $env:SKS_OLD_VERSION = '1.0.0'
           $env:SKS_NEW_VERSION = '1.0.1'
-          $env:SKS_NEW_DIR = (Resolve-Path 'v100/System Kill Switch').Path
+          Expand-Archive -Path "dist\System-Kill-Switch-1.0.1-windows-${{ matrix.label }}.zip" -DestinationPath v101 -Force
+          $env:SKS_NEW_DIR = (Resolve-Path 'v101/System Kill Switch').Path
           $env:SKS_PACKAGE = (Resolve-Path "dist/System-Kill-Switch-1.0.1-windows-${{ matrix.label }}.zip").Path
           $rule = New-NetFirewallRule -DisplayName "System Kill Switch test" -Group "SystemKillSwitch" -Direction Outbound -Action Block -RemoteAddress 192.0.2.1
           try {
@@ -143,15 +154,22 @@ jobs:
         run: |
           go test -v ./...
           (cd gui && go test -v ./...)
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.0.0
+          path: baseline
+          persist-credentials: false
       - name: Build 1.0.0 and test 1.0.1 macOS bundles and verify 1.0.0 -> 1.0.1 auto-update
         run: |
           set -euo pipefail
+          pushd baseline
           DMG_LAYOUT=0 bash scripts/build-macos.sh 1.0.0
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' 'build/System Kill Switch.app/Contents/Info.plist')" = "System Kill Switch"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' 'build/System Kill Switch.app/Contents/Info.plist')" = "System Kill Switch"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' 'build/System Kill Switch.app/Contents/Info.plist')" = "io.github.systemkillswitch"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' 'build/System Kill Switch.app/Contents/Info.plist')" = "systemkillswitch-app"
           cp dist/System-Kill-Switch-macos.zip /tmp/sks-1.0.0-macos.zip
+          popd
           SKS_LDFLAGS="-X main.version=1.0.1" DMG_LAYOUT=0 bash scripts/build-macos.sh 1.0.1
           SKS_OLD=/tmp/sks-1.0.0-macos.zip SKS_OLD_VERSION=1.0.0 SKS_NEW_VERSION=1.0.1 SKS_PACKAGE="$PWD/dist/System-Kill-Switch-macos.dmg" \
             go test -v -count=1 -run '^TestMacUpgrade$' .
