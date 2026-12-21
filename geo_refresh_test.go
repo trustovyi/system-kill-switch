@@ -46,7 +46,7 @@ func TestScheduledCountryRefresh(t *testing.T) {
 	var step atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
-		if r.Method != "POST" || r.URL.Path != "/lock/v1/status" || json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 2 || body["geo_grant"] != "fixture" || body["geo_version"] != old.Version {
+		if r.Method != "POST" || r.URL.Path != "/lock/v1/status" || json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 3 || len(body["access_nonce"]) != 64 || body["geo_grant"] != "fixture" || body["geo_version"] != old.Version {
 			t.Error("unexpected request")
 		}
 		reply := next
@@ -75,6 +75,42 @@ func TestScheduledCountryRefresh(t *testing.T) {
 	}
 	if b, err := geoip.Load(path, pub); err != nil || b.Version != old.Version {
 		t.Fatal("lost signed cache")
+	}
+	// A stale proof, missing proof, wrong binding or generic HTTP failure never authorizes shutdown.
+	var stale string
+	for _, mode := range []string{"valid", "replay", "foreign", "missing", "unauthorized", "outage"} {
+		denied := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]string
+			json.NewDecoder(r.Body).Decode(&body)
+			if mode == "unauthorized" {
+				w.WriteHeader(401)
+				return
+			}
+			if mode == "outage" {
+				w.WriteHeader(503)
+				return
+			}
+			id := deviceHWID()
+			if mode == "foreign" {
+				id = "other"
+			}
+			msg := "sks/no-access/v1:" + id + ":" + body["access_nonce"] + ":" + old.Grant
+			proof := base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, []byte(msg)))
+			switch mode {
+			case "valid":
+				stale = proof
+			case "replay":
+				proof = stale
+			case "missing":
+				proof = ""
+			}
+			json.NewEncoder(w).Encode(map[string]string{"access": "expired", "proof": proof})
+		}))
+		result := refreshGeo(path, denied.URL, pub, *denied.Client())
+		denied.Close()
+		if errors.Is(result, errNoAccess) != (mode == "valid") {
+			t.Fatal(mode)
+		}
 	}
 	// Simulate a broken front with a valid pinned status listener on a different IP.
 	geoRelayIP, geoRelayHost = "127.0.0.1", "example.com"
@@ -113,5 +149,18 @@ func TestUpgrade083ActiveNoSignedCache(t *testing.T) {
 	}
 	if calls != 0 {
 		t.Fatal("attempted to rebuild legacy rules")
+	}
+}
+
+func TestOnlyExplicitDenialStopsService(t *testing.T) {
+	for _, direct := range [][]string{nil, {"ru"}} {
+		for _, result := range []error{nil, geoip.ErrMissing, geoip.ErrInvalid, errors.New("timeout"), errNoAccess} {
+			var removed, saved bool
+			stopped, err := stopIfExpired(result, Config{Enabled: true, Direct: direct}, func() error { removed = true; return nil }, func(cfg Config) error { saved = removed && !cfg.Enabled; return nil })
+			want := result == errNoAccess
+			if err != nil || removed != want || saved != want || stopped != want {
+				t.Fatal("unexpected service transition")
+			}
+		}
 	}
 }

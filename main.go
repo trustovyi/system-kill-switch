@@ -406,12 +406,31 @@ func refreshExisting(cfg Config, path string, active func() bool, ready func(Con
 	return ready(cfg)
 }
 
+// Keep the scheduler installed. In particular, a systemd service must not stop itself.
+func stopIfExpired(result error, cfg Config, off func() error, save func(Config) error) (bool, error) {
+	if !cfg.Enabled || result != errNoAccess {
+		return false, nil
+	}
+	if err := off(); err != nil {
+		return true, err
+	}
+	cfg.Enabled = false
+	return true, save(cfg)
+}
+
 func refreshReady(cfg Config) error {
 	ts := time.Now().Format("2006-01-02 15:04:05")
-	if len(cfg.Direct) > 0 {
-		if err := refreshGeo(geoFile(), geoBase, geoip.Key(), http.Client{}); err != nil {
-			fmt.Println(ts, "Сети стран не обновлены. Проверяю сохранённую копию.")
+	// Runs under the OS scheduler, independently of the window and auto-update setting.
+	err := refreshGeo(geoFile(), geoBase, geoip.Key(), http.Client{})
+	if stopped, stopErr := stopIfExpired(err, cfg, backendOff, saveConfig); stopped {
+		if stopErr == nil {
+			appliedAt = 0
+			writeStatus("")
 		}
+		return stopErr
+	}
+	if err != nil && len(cfg.Direct) > 0 {
+		fmt.Println(ts, "Сети стран не обновлены. Проверяю сохранённую копию.")
 	}
 	if err := refreshSubscription(&cfg); err != nil {
 		fmt.Println(ts, "подписка не обновлена:", err)
