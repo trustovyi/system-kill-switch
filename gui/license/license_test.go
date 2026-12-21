@@ -104,6 +104,7 @@ func TestMockAPI(t *testing.T) {
 		want error
 	}{
 		{"key-not-found", 401, license.ErrKeyNotFound},
+		{"other-forbidden", 403, license.ErrAPI},
 		{"device-limit", 409, license.ErrLimit},
 		{"unexpected", 500, license.ErrAPI},
 		{"redirect-blocked", 307, license.ErrAPI},
@@ -239,5 +240,22 @@ func TestActivateRateLimit(t *testing.T) {
 		if !errors.As(err, &wait) || wait.Minutes != tt.minutes {
 			t.Errorf("Retry-After %q: %v, want %d min", tt.header, err, tt.minutes)
 		}
+	}
+}
+
+func TestActivateInactive(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"SUBSCRIPTION_INACTIVE","message":"ignored"}`))
+	}))
+	defer server.Close()
+	client := license.NewClient(server.URL, pub, license.Device{ID: "fixture"}, server.Client().Transport)
+	_, err = client.Activate(context.Background(), mocklicense.Key)
+	if !errors.Is(err, license.ErrInactive) || err.Error() != "Подписка неактивна. Пополните баланс в боте." {
+		t.Fatal("expected inactive subscription message")
 	}
 }

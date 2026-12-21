@@ -30,6 +30,7 @@ var (
 	ErrUnconfigured = errors.New("Адрес API или ключ проверки лицензии ещё не настроен")
 	ErrDevice       = errors.New("Не удалось определить ID компьютера")
 	ErrKeyNotFound  = errors.New("Ключ не найден — проверьте или возьмите новый в Mini App")
+	ErrInactive     = errors.New("Подписка неактивна. Пополните баланс в боте.")
 	ErrLimit        = errors.New("Ключ уже активирован на 3 компьютерах — отвяжите лишний в Mini App")
 	ErrRevoked      = errors.New("Активация отозвана — введите ключ снова")
 	ErrOffline      = errors.New("Сервис активации недоступен. Проверьте подключение и повторите")
@@ -297,6 +298,14 @@ func (c Client) post(ctx context.Context, action string, input, output any) erro
 			return ErrKeyNotFound
 		}
 		return ErrRevoked
+	case res.StatusCode == http.StatusForbidden && action == "activate":
+		var problem struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&problem) == nil && problem.Code == "SUBSCRIPTION_INACTIVE" {
+			return ErrInactive
+		}
+		return ErrAPI
 	case res.StatusCode == http.StatusConflict && action == "activate":
 		return ErrLimit
 	case output == nil && (res.StatusCode == http.StatusOK || res.StatusCode == http.StatusNoContent):

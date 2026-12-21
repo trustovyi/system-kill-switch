@@ -402,7 +402,8 @@ func (u *ui) runCoreThen(message string, done func(), args ...string) {
 		if i := slices.Index(args, "--direct"); i >= 0 && i+1 < len(args) {
 			needsGeo = args[i+1] != "none"
 		}
-		if needsGeo {
+		// The service also needs the signed cache and its status grant when RU is disabled.
+		if needsGeo || (v.Account.Status == license.Active && v.GeoVersion != "") {
 			if v.GeoVersion == "" {
 				u.coreError = geoip.ErrMissing.Error()
 				u.render()
