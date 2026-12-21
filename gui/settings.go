@@ -74,10 +74,6 @@ func (u *ui) openAdvanced() {
 		u.licenseError = ""
 		u.applyPending()
 	}
-	warning := small("Если выключить, а в Happ российские сайты идут напрямую, они не откроются и с VPN.")
-	warning.SizeName = theme.SizeNameCaptionText
-	warning.Truncation = fyne.TextTruncateOff
-	warning.Wrapping = fyne.TextWrapWord
 	a.count = small("")
 	a.count.SizeName = theme.SizeNameCaptionText
 	a.add = widget.NewEntry()
@@ -99,7 +95,7 @@ func (u *ui) openAdvanced() {
 	a.win.SetFixedSize(true)
 	rows := container.New(layout.NewCustomPaddedVBoxLayout(8),
 		container.NewBorder(nil, nil, nil, a.lan, settingText("Локальная сеть", "Принтер, роутер, устройства дома")),
-		container.NewVBox(container.NewBorder(nil, nil, nil, a.ru, settingText("RU-сайты в обход защиты", "Открываются, даже когда VPN отключён.")), warning),
+		container.NewBorder(nil, nil, nil, a.ru, bold("RU-сайты в обход защиты")),
 		u.updateSetting(), widget.NewSeparator(), settingText("Свои адреса", "IP Адреса, которые открываются при включённой защите."),
 		container.NewBorder(nil, nil, nil, a.addBtn, a.add), a.count, a.addErr, a.scroll, a.save,
 		widget.NewSeparator(), container.NewVBox(unlink, u.versionLabel()))
