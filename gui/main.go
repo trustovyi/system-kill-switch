@@ -541,7 +541,7 @@ func (u *ui) render() {
 			label = fmt.Sprintf("Подписка заканчивается · %d дн. — пополнить в боте", max(0, account.DaysLeft))
 		}
 		if status == license.Expired {
-			label = "Подписка закончилась — пополните,\nчтобы снова включить защиту"
+			label = strings.Replace(license.ErrInactive.Error(), ". ", ".\n", 1)
 		}
 		u.subscription.SetText(label)
 		u.subscriptionLabel.SetText(label)
@@ -590,6 +590,8 @@ func (u *ui) render() {
 		errText = strings.TrimSpace(errText + "\nЯдро сообщило об ошибке")
 	}
 	switch u.licenseError {
+	case license.ErrInactive.Error():
+		errText = strings.Replace(errText, ". ", ".\n", 1)
 	case license.ErrKeyNotFound.Error(), license.ErrLimit.Error(), license.ErrRevoked.Error():
 		errText = strings.Replace(errText, " — ", " —\n", 1)
 	}
