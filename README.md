@@ -4,7 +4,7 @@
 
 System Kill Switch сам не подключает VPN. Используйте его вместе с VPN-клиентом.
 
-**[Скачать версию 1.0.1](https://github.com/trustovyi/system-kill-switch/releases/tag/v1.0.1)** · [Инструкции по установке в Telegraph](https://telegra.ph/System-Kill-Switch--zashchita-ot-utechek-12-21)
+**[Скачать последнюю версию](https://github.com/trustovyi/system-kill-switch/releases/latest)** · [Инструкции по установке в Telegraph](https://telegra.ph/System-Kill-Switch--zashchita-ot-utechek-12-21)
 
 ## Где взять ключ
 
@@ -20,7 +20,7 @@ System Kill Switch сам не подключает VPN. Используйте 
 
 ### macOS
 
-[Скачать DMG для Apple Silicon и Intel](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.1/System-Kill-Switch-macos.dmg) · [Инструкция для Mac](https://telegra.ph/System-Kill-Switch-dlya-Mac-12-21)
+[Скачать DMG для Apple Silicon и Intel](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-macos.dmg) · [Инструкция для Mac](https://telegra.ph/System-Kill-Switch-dlya-Mac-12-21)
 
 1. Откройте DMG и перетащите **System Kill Switch** в «Программы».
 2. Если macOS блокирует первый запуск, убедитесь, что скачали приложение из релиза выше. Для этой копии можно снять карантин через «Терминал».
@@ -37,8 +37,8 @@ xattr -dr com.apple.quarantine "/Applications/System Kill Switch.app"
 
 Выберите ZIP по типу процессора. Его можно посмотреть в разделе **Параметры → Система → О системе → Тип системы**.
 
-- [Windows x64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.1/System-Kill-Switch-windows-x64.zip) — большинство компьютеров с Intel или AMD.
-- [Windows ARM64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.1/System-Kill-Switch-windows-arm64.zip) — компьютеры с процессором ARM, в том числе Snapdragon, и Windows 11 ARM в UTM.
+- [Windows x64](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-windows-x64.zip) — большинство компьютеров с Intel или AMD.
+- [Windows ARM64](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-windows-arm64.zip) — компьютеры с процессором ARM, в том числе Snapdragon, и Windows 11 ARM в UTM.
 
 1. Нажмите на ZIP правой кнопкой и выберите **«Извлечь всё»**.
 2. В распакованной папке запустите `systemkillswitch-app.exe`. Если SmartScreen предупредит о запуске, проверьте источник файла. Для программы из официального релиза выберите **«Подробнее» → «Выполнить в любом случае»**.
@@ -48,7 +48,7 @@ xattr -dr com.apple.quarantine "/Applications/System Kill Switch.app"
 
 ### Linux
 
-[Скачать архив для Linux x64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.1/System-Kill-Switch-linux-x64.tar.gz) · [Инструкция для Linux](https://telegra.ph/System-Kill-Switch-dlya-Linux-12-21)
+[Скачать архив для Linux x64](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-linux-x64.tar.gz) · [Инструкция для Linux](https://telegra.ph/System-Kill-Switch-dlya-Linux-12-21)
 
 В терминале откройте папку со скачанным архивом и выполните команды.
 
@@ -102,7 +102,7 @@ sudo ./systemkillswitch off
 
 На Windows и macOS системная служба проверяет обновления каждые 30 минут, даже при закрытом окне. Для этого приложение должно быть установлено в Program Files или «Программы». На Linux скачайте новую версию вручную.
 
-Служба проверяет две подписи. Первая подтверждает подлинность списка файлов и их контрольных сумм. Второй сервер подтверждает, что разрешает установку именно этой версии с этим списком. Перед заменой файлов служба повторно запрашивает разрешение.
+Служба проверяет две подписи. Первая подтверждает подлинность списка файлов и их контрольных сумм. Вторую подпись даёт сервер лицензий: он подтверждает, что разрешает установку именно этой версии с этим списком. Перед заменой файлов служба повторно запрашивает разрешение.
 
 ## Технические подробности
 
@@ -126,7 +126,7 @@ sudo ./systemkillswitch off
 
 ### Консольная версия
 
-В версии 1.0.1 ядро `systemkillswitch` работает без активации ключа приложения. Для изменения правил нужны права администратора. Окно и консоль используют общие системные настройки.
+Для изменения правил нужны права администратора. Окно и консоль используют общие системные настройки.
 
 Без аргументов открывается меню. Команда `rules` показывает правила без применения. Например, из папки программы на Linux можно выполнить следующие команды.
 
