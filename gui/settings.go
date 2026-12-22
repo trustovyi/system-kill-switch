@@ -169,7 +169,9 @@ func (a *advancedUI) rebuild() {
 		case entry.Error != "":
 			icon, detail = iconBad, entry.Error
 		case len(entry.IPs) > 0 && !(len(entry.IPs) == 1 && entry.IPs[0] == address):
-			detail = "→ " + strings.Join(entry.IPs, ", ")
+			if ips := a.u.session.PublicLookup(entry.IPs); len(ips) > 0 {
+				detail = "→ " + strings.Join(ips, ", ")
+			}
 		}
 		name := small(address)
 		name.TextStyle = fyne.TextStyle{Monospace: true}

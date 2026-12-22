@@ -13,7 +13,7 @@ func TestServiceUpdateLine(t *testing.T) {
 	app := test.NewApp()
 	defer app.Quit()
 	client := license.NewClient("", nil, license.Device{ID: "fixture", AppVersion: "0.8.7"}, nil)
-	session, err := license.NewSession(client, license.NewStore(filepath.Join(t.TempDir(), "license.json")), nil)
+	session, err := license.NewSession(client, license.NewStore(filepath.Join(t.TempDir(), "license.json")))
 	if err != nil {
 		t.Fatal(err)
 	}

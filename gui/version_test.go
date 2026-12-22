@@ -16,7 +16,7 @@ func TestVersionClipboard(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
 	c := license.NewClient("", nil, license.Device{ID: "fixture", AppVersion: "0.8.4"}, nil)
-	s, err := license.NewSession(c, license.NewStore(filepath.Join(t.TempDir(), "license.json")), nil)
+	s, err := license.NewSession(c, license.NewStore(filepath.Join(t.TempDir(), "license.json")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestMissingGeoPreventsFirstEnable(t *testing.T) {
 	defer m.Server.Close()
 	c := m.Client(license.Device{ID: "fixture", Name: "test", OS: "darwin", AppVersion: "0.8.4"})
 	store := license.NewStore(filepath.Join(t.TempDir(), "license.json"))
-	s, err := license.NewSession(c, store, nil)
+	s, err := license.NewSession(c, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestUpgrade083ActiveWindowOffline(t *testing.T) {
 	m := mocklicense.New()
 	c := m.Client(license.Device{ID: "fixture", Name: "test", OS: "darwin", AppVersion: "0.8.3"})
 	store := license.NewStore(filepath.Join(t.TempDir(), "license.json"))
-	s, err := license.NewSession(c, store, nil)
+	s, err := license.NewSession(c, store)
 	if err != nil {
 		t.Fatal(err)
 	}
