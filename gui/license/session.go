@@ -3,8 +3,10 @@ package license
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,14 +30,27 @@ type View struct {
 	Preferences Preferences
 }
 
-func NewSession(client Client, store Store, legacyAddresses []string) (*Session, error) {
+func NewSession(client Client, store Store) (*Session, error) {
 	state, err := store.Load()
-	if state.Preferences.OwnAddresses == nil {
-		state.Preferences.OwnAddresses = append([]string{}, legacyAddresses...)
+	if err == nil && state.migrateAddresses(client) {
+		err = store.Save(state)
 	}
 	s := &Session{client: client, store: store, state: state}
 	s.geoVersion = s.cachedVersion()
 	return s, err
+}
+
+// Unlinking clears the license response but keeps preferences. Wait for
+// the managed list before classifying legacy entries, even across restarts.
+func (state *State) migrateAddresses(client Client) bool {
+	if state.AddressesMigrated || state.Response.Token == "" || len(state.Response.Settings.Allow) == 0 {
+		return false
+	}
+	managed := state.managed(client)
+	own := state.Preferences.OwnAddresses
+	state.Preferences.OwnAddresses = slices.DeleteFunc(own, func(v string) bool { return managed[addressKey(v)] })
+	state.AddressesMigrated = true
+	return true
 }
 
 func (s *Session) View() View {
@@ -47,6 +62,11 @@ func (s *Session) View() View {
 		Account:     s.state.Response.Account,
 		Settings:    s.state.Response.Settings,
 		Preferences: s.state.Preferences,
+	}
+	if !s.state.AddressesMigrated && len(s.state.Preferences.OwnAddresses) > 0 {
+		// Keep an incomplete legacy profile unavailable until refresh.
+		view.Preferences.OwnAddresses = nil
+		view.Account.Status = ""
 	}
 	_, err := s.client.Accept(s.state.Response, time.Now())
 	if err != nil {
@@ -152,6 +172,7 @@ func (s *Session) install(response Response) error {
 		response.Geo = nil
 	}
 	s.state.Response = response
+	s.state.migrateAddresses(s.client)
 	return s.store.Save(s.state)
 }
 
@@ -170,6 +191,9 @@ func (s *Session) SavePreferences(prefs Preferences) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.state
+	if !next.AddressesMigrated && prefs.OwnAddresses == nil {
+		prefs.OwnAddresses = next.Preferences.OwnAddresses
+	}
 	prefs.OwnAddresses = slices.Clone(prefs.OwnAddresses)
 	next.Preferences = prefs
 	if err := s.store.Save(next); err != nil {
@@ -192,4 +216,37 @@ func (s *Session) cachedVersion() string {
 		return ""
 	}
 	return b.Version
+}
+
+func addressKey(v string) string {
+	v = strings.TrimSpace(v)
+	if ip, err := netip.ParseAddr(v); err == nil {
+		return ip.Unmap().String()
+	}
+	if p, err := netip.ParsePrefix(v); err == nil {
+		return p.Masked().String()
+	}
+	return strings.ToLower(strings.TrimSuffix(v, "."))
+}
+
+func (state State) managed(client Client) map[string]bool {
+	m := map[string]bool{}
+	var active []string
+	if len(client.routes) > 0 {
+		active = validRoutes(activeRoutes(state.Response.Settings.FrontIPs, client.routes), client.backups)
+	}
+	for _, list := range [][]string{state.Response.Settings.Allow, state.EndpointIPs, active} {
+		for _, v := range list {
+			m[addressKey(v)] = true
+		}
+	}
+	return m
+}
+
+// PublicLookup excludes managed endpoints even when a custom name resolves to one.
+func (s *Session) PublicLookup(ips []string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	managed := s.state.managed(s.client)
+	return slices.DeleteFunc(slices.Clone(ips), func(ip string) bool { return managed[addressKey(ip)] })
 }

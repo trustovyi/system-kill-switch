@@ -12,7 +12,7 @@ import (
 func TestOfflineRelayReplacement(t *testing.T) {
 	m := mocklicense.New()
 	defer m.Server.Close()
-	s, err := license.NewSession(m.Client(license.Device{ID: "test-device", Name: "stand", AppVersion: "test", OS: "windows"}), license.NewStore(filepath.Join(t.TempDir(), "test.json")), nil)
+	s, err := license.NewSession(m.Client(license.Device{ID: "test-device", Name: "stand", AppVersion: "test", OS: "windows"}), license.NewStore(filepath.Join(t.TempDir(), "test.json")))
 	if err != nil {
 		t.Fatal(err)
 	}

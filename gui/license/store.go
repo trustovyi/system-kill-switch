@@ -16,9 +16,10 @@ type Preferences struct {
 }
 
 type State struct {
-	EndpointIPs []string    `json:"endpoint_ips,omitempty"`
-	Response    Response    `json:"response"`
-	Preferences Preferences `json:"preferences"`
+	AddressesMigrated bool        `json:"addresses_migrated,omitempty"`
+	EndpointIPs       []string    `json:"endpoint_ips,omitempty"`
+	Response          Response    `json:"response"`
+	Preferences       Preferences `json:"preferences"`
 }
 
 type Store struct{ path string }

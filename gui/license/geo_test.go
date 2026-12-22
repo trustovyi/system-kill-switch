@@ -17,7 +17,7 @@ func TestSignedGeoOfflineAndConditionalRefresh(t *testing.T) {
 	client := m.Client(license.Device{ID: "fixture", Name: "test", OS: "darwin", AppVersion: "0.8.4"})
 	store := license.NewStore(filepath.Join(t.TempDir(), "license.json"))
 	restart := func() *license.Session {
-		s, err := license.NewSession(client, store, nil)
+		s, err := license.NewSession(client, store)
 		if err != nil {
 			t.Fatal(err)
 		}

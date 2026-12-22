@@ -46,7 +46,7 @@ func TestAddressCount(t *testing.T) {
 
 func TestRUPreferenceSurvivesRestart(t *testing.T) {
 	store := license.NewStore(filepath.Join(t.TempDir(), "license.json"))
-	session, err := license.NewSession(license.Client{}, store, nil)
+	session, err := license.NewSession(license.Client{}, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestRUPreferenceSurvivesRestart(t *testing.T) {
 	if err := session.SavePreferences(prefs); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := license.NewSession(license.Client{}, store, []string{"192.0.2.1"})
+	restarted, err := license.NewSession(license.Client{}, store)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -60,7 +60,7 @@ func testRelaunchChild(t *testing.T) {
 	}
 	exe := filepath.Join(d, "new-gui")
 	client := license.NewClient("", nil, license.Device{ID: "fixture", AppVersion: "1.0.0"}, nil)
-	session, err := license.NewSession(client, license.NewStore(filepath.Join(d, "license.json")), nil)
+	session, err := license.NewSession(client, license.NewStore(filepath.Join(d, "license.json")))
 	if err != nil {
 		t.Fatal(err)
 	}

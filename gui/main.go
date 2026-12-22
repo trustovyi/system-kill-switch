@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -89,6 +90,9 @@ func (s Status) checksOK() bool {
 	return true
 }
 
+var safeCheckName = regexp.MustCompile(`^(Правила загружены в файрвол|Блокировка трафика мимо VPN|Разрешённые IP на месте \([0-9]+\)|Страны напрямую \([0-9]+ сетей\))$`)
+var safeDetail = regexp.MustCompile(`^(правил System Kill Switch в файрволе нет|нет блокирующих диапазонов|Отсутствуют разрешения для [0-9]+ адресов|в таблице pf [0-9]+ сетей из [0-9]+|нет правила для сетей стран)$`)
+
 func (s Status) checkError(endpointIPs []string) string {
 	var details []string
 	for _, c := range s.Checks {
@@ -107,10 +111,12 @@ func (s Status) checkError(endpointIPs []string) string {
 			if len(other) != 0 {
 				details = append(details, "Разрешены не все адреса")
 			}
-		} else if c.Detail != "" {
+		} else if safeDetail.MatchString(c.Detail) {
 			details = append(details, c.Detail)
-		} else {
+		} else if safeCheckName.MatchString(c.Name) {
 			details = append(details, "Не пройдена проверка: "+c.Name)
+		} else {
+			details = append(details, "Не пройдена проверка")
 		}
 	}
 	return strings.Join(details, "\n")
@@ -353,8 +359,7 @@ func newUI(a fyne.App, client license.Client, store license.Store, status func()
 	a.SetIcon(appIcon)
 	initIcons()
 	st := status()
-	// Старые сборки хранили свой список пользователя в ядре.
-	session, err := license.NewSession(client, store, st.Servers)
+	session, err := license.NewSession(client, store)
 	u := &ui{app: a, win: a.NewWindow("System Kill Switch"), session: session, status: status, core: core, st: st}
 	if err != nil {
 		u.licenseError = err.Error()
