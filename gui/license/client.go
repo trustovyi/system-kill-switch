@@ -3,7 +3,6 @@ package license
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -72,14 +71,13 @@ type Client struct {
 	routes     []string
 	backups    []string
 	dedicated  map[netip.Addr]bool
-	key        ed25519.PublicKey
+	keys       geoip.Keys
 	device     Device
 	http       http.Client
 }
 
 func ConfiguredClient(device Device) Client {
-	key := geoip.Key()
-	client := NewClient(apiBase, key, device, nil)
+	client := NewClient(apiBase, geoip.ServerKeys(), device, nil)
 	client.dedicated = make(map[netip.Addr]bool)
 	for _, raw := range strings.Split(dedicatedAPIIPs, ",") {
 		if ip, err := netip.ParseAddr(raw); err == nil {
@@ -96,13 +94,13 @@ func ConfiguredClient(device Device) Client {
 	return client
 }
 
-func NewClient(base string, key ed25519.PublicKey, device Device, transport http.RoundTripper) Client {
+func NewClient(base string, keys geoip.Keys, device Device, transport http.RoundTripper) Client {
 	u := HTTPSURL(base)
 	if u == nil || u.RawQuery != "" || u.Fragment != "" {
 		base = ""
 	}
 	return Client{
-		base: strings.TrimRight(base, "/"), key: append(ed25519.PublicKey(nil), key...), device: device,
+		base: strings.TrimRight(base, "/"), keys: slices.Clone(keys), device: device,
 		http: http.Client{
 			Timeout:   12 * time.Second,
 			Transport: transport,
@@ -116,7 +114,7 @@ func NewClient(base string, key ed25519.PublicKey, device Device, transport http
 // ResolveEndpoint looks up just the configured API host, never an address supplied in an API response.
 func (c Client) ResolveEndpoint(ctx context.Context) []string {
 	u := HTTPSURL(c.base)
-	if u == nil || len(c.key) != ed25519.PublicKeySize {
+	if u == nil || !c.keys.Valid() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -169,7 +167,7 @@ func HTTPSURL(raw string) *url.URL {
 }
 
 func (c Client) Accept(response Response, now time.Time) (Claims, error) {
-	claims, err := verifyClaims(response.Token, c.key, c.device.ID)
+	claims, err := verifyClaims(response.Token, c.keys, c.device.ID)
 	if err != nil || claims.Status != response.Account.Status {
 		return Claims{}, ErrToken
 	}
@@ -251,11 +249,11 @@ func (c Client) response(ctx context.Context, action string, input any) (Respons
 	if wire.Geo != nil {
 		proof, err := base64.RawURLEncoding.DecodeString(wire.GeoProof)
 		message := []byte("vpnlock/geo-response/v1:" + wire.Geo.Version + ":" + wire.Token)
-		if err != nil || claims.Status != Active || len(wire.Geo.Version) != 64 || !ed25519.Verify(c.key, message, proof) {
+		if err != nil || claims.Status != Active || len(wire.Geo.Version) != 64 || !c.keys.Verify(message, proof) {
 			return Response{}, geoip.ErrInvalid
 		}
 		if wire.Geo.Data != "" {
-			if _, err := wire.Geo.Verify(c.key); err != nil {
+			if _, err := wire.Geo.Verify(c.keys); err != nil {
 				return Response{}, err
 			}
 		} else if c.geoVersion != wire.Geo.Version {
@@ -268,7 +266,7 @@ func (c Client) response(ctx context.Context, action string, input any) (Respons
 }
 
 func (c Client) post(ctx context.Context, action string, input, output any) error {
-	if c.base == "" || len(c.key) != ed25519.PublicKeySize {
+	if c.base == "" || !c.keys.Valid() {
 		return ErrUnconfigured
 	}
 	if c.device.ID == "" {

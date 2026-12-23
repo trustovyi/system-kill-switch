@@ -93,7 +93,7 @@ func scheduled() error {
 		return refreshErr
 	}
 	job := update.Job{Base: update.Base, Current: version, Key: geoip.ReleaseKey(), Name: update.PackageName(runtime.GOOS, runtime.GOARCH),
-		Temp: stagingRoot(), Install: installPackage, Authorize: func(v, h string) error { return update.Confirm(geoBase, geoip.Key(), v, h) }}
+		Temp: stagingRoot(), Install: installPackage, Authorize: func(v, h string) error { return update.Confirm(geoBase, geoip.ServerKeys(), v, h) }}
 	next := job.Run(func() bool { return !update.Exists(update.Flag(dir, "disabled")) }, manual)
 	if next.Installed == "" && state.Installed == version {
 		next.Installed = state.Installed

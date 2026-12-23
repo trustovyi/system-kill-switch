@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/trustovyi/system-kill-switch/geoip"
 	"github.com/trustovyi/system-kill-switch/gui/internal/mocklicense"
 	"github.com/trustovyi/system-kill-switch/gui/license"
 )
@@ -47,13 +48,13 @@ func TestVerifyToken(t *testing.T) {
 				signature[0] ^= 1
 			}
 			token := base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(signature)
-			got, err := license.VerifyToken(token, pub, "device", now)
+			got, err := license.VerifyToken(token, geoip.Keys{pub}, "device", now)
 			if !errors.Is(err, tc.want) || tc.want == nil && got != claims {
 				t.Fatalf("verification error = %v, want %v", err, tc.want)
 			}
 		})
 	}
-	if _, err := license.VerifyToken("bad.token.encoding", pub, "device", now); !errors.Is(err, license.ErrToken) {
+	if _, err := license.VerifyToken("bad.token.encoding", geoip.Keys{pub}, "device", now); !errors.Is(err, license.ErrToken) {
 		t.Fatalf("malformed token: %v", err)
 	}
 }
@@ -150,14 +151,14 @@ func TestHTTPContract(t *testing.T) {
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(body))
 		}))
-		client := license.NewClient(server.URL, pub, license.Device{ID: "test"}, server.Client().Transport)
+		client := license.NewClient(server.URL, geoip.Keys{pub}, license.Device{ID: "test"}, server.Client().Transport)
 		_, err := client.Status(context.Background(), "fixture")
 		server.Close()
 		if !errors.Is(err, license.ErrResponse) {
 			t.Fatalf("invalid response: %v", err)
 		}
 	}
-	client := license.NewClient("http://example.invalid", pub, license.Device{ID: "test"}, nil)
+	client := license.NewClient("http://example.invalid", geoip.Keys{pub}, license.Device{ID: "test"}, nil)
 	if _, err := client.Status(context.Background(), "fixture"); !errors.Is(err, license.ErrUnconfigured) {
 		t.Fatalf("insecure API base: %v", err)
 	}
@@ -213,7 +214,7 @@ func TestEndpointResolution(t *testing.T) {
 		{"http://192.0.2.10", ""},
 	}
 	for _, tt := range tests {
-		client := license.NewClient(tt.base, pub, license.Device{ID: "fixture"}, nil)
+		client := license.NewClient(tt.base, geoip.Keys{pub}, license.Device{ID: "fixture"}, nil)
 		if got := strings.Join(client.ResolveEndpoint(context.Background()), ","); got != tt.want {
 			t.Errorf("resolution of %s: %q, want %q", tt.base, got, tt.want)
 		}
@@ -233,7 +234,7 @@ func TestActivateRateLimit(t *testing.T) {
 			w.Header().Set("Retry-After", tt.header)
 			w.WriteHeader(http.StatusTooManyRequests)
 		}))
-		client := license.NewClient(server.URL, pub, license.Device{ID: "fixture"}, server.Client().Transport)
+		client := license.NewClient(server.URL, geoip.Keys{pub}, license.Device{ID: "fixture"}, server.Client().Transport)
 		_, err := client.Activate(context.Background(), mocklicense.Key)
 		server.Close()
 		var wait license.RateLimitError
@@ -253,7 +254,7 @@ func TestActivateInactive(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"SUBSCRIPTION_INACTIVE","message":"ignored"}`))
 	}))
 	defer server.Close()
-	client := license.NewClient(server.URL, pub, license.Device{ID: "fixture"}, server.Client().Transport)
+	client := license.NewClient(server.URL, geoip.Keys{pub}, license.Device{ID: "fixture"}, server.Client().Transport)
 	_, err = client.Activate(context.Background(), mocklicense.Key)
 	if !errors.Is(err, license.ErrInactive) || err.Error() != "Подписка неактивна. Пополните баланс в боте." {
 		t.Fatal("expected inactive subscription message")

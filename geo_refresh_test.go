@@ -36,10 +36,10 @@ func TestScheduledCountryRefresh(t *testing.T) {
 	old, next := sign(""), sign(" ")
 	old.Grant = "fixture"
 	path := filepath.Join(t.TempDir(), "countries.json")
-	if err := refreshGeo(path, "", pub, http.Client{}); !errors.Is(err, geoip.ErrMissing) {
+	if err := refreshGeo(path, "", geoip.Keys{pub}, http.Client{}); !errors.Is(err, geoip.ErrMissing) {
 		t.Fatal("missing cache must not succeed")
 	}
-	if err := old.Save(path, pub); err != nil {
+	if err := old.Save(path, geoip.Keys{pub}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.Stat(path)
@@ -62,7 +62,7 @@ func TestScheduledCountryRefresh(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]geoip.Bundle{"geo": reply})
 	}))
 	defer server.Close()
-	run := func() error { return refreshGeo(path, server.URL, pub, *server.Client()) }
+	run := func() error { return refreshGeo(path, server.URL, geoip.Keys{pub}, *server.Client()) }
 	if run() != nil {
 		t.Fatal("unchanged response failed")
 	}
@@ -73,7 +73,7 @@ func TestScheduledCountryRefresh(t *testing.T) {
 	if run() == nil || run() == nil {
 		t.Fatal("accepted bad response")
 	}
-	if b, err := geoip.Load(path, pub); err != nil || b.Version != old.Version {
+	if b, err := geoip.Load(path, geoip.Keys{pub}); err != nil || b.Version != old.Version {
 		t.Fatal("lost signed cache")
 	}
 	// A stale proof, missing proof, wrong binding or generic HTTP failure never authorizes shutdown.
@@ -106,7 +106,7 @@ func TestScheduledCountryRefresh(t *testing.T) {
 			}
 			json.NewEncoder(w).Encode(map[string]string{"access": "expired", "proof": proof})
 		}))
-		result := refreshGeo(path, denied.URL, pub, *denied.Client())
+		result := refreshGeo(path, denied.URL, geoip.Keys{pub}, *denied.Client())
 		denied.Close()
 		if errors.Is(result, errNoAccess) != (mode == "valid") {
 			t.Fatal(mode)
@@ -119,12 +119,12 @@ func TestScheduledCountryRefresh(t *testing.T) {
 	geoPin = hex.EncodeToString(pin[:])
 	client := http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("front offline") }}}
 	run = func() error {
-		return refreshGeo(path, strings.Replace(server.URL, "127.0.0.1", "front.example.com", 1), pub, client)
+		return refreshGeo(path, strings.Replace(server.URL, "127.0.0.1", "front.example.com", 1), geoip.Keys{pub}, client)
 	}
 	if err := run(); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := geoip.Load(path, pub); err != nil || b.Version != next.Version || b.Grant != old.Grant {
+	if b, err := geoip.Load(path, geoip.Keys{pub}); err != nil || b.Version != next.Version || b.Grant != old.Grant {
 		t.Fatal("new version not installed")
 	}
 }

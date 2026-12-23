@@ -31,7 +31,7 @@ func TestSignedGeoOfflineAndConditionalRefresh(t *testing.T) {
 	if _, err := s.Activate(ctx, mocklicense.Key); err != nil {
 		t.Fatal(err)
 	}
-	b, err := geoip.Load(s.GeoPath(), m.Public)
+	b, err := geoip.Load(s.GeoPath(), geoip.Keys{m.Public})
 	if err != nil || b.Version == "" {
 		t.Fatal("missing verified snapshot")
 	}
@@ -45,12 +45,12 @@ func TestSignedGeoOfflineAndConditionalRefresh(t *testing.T) {
 	}
 	altered := b
 	altered.Data += " "
-	if !errors.Is(altered.Save(s.GeoPath(), m.Public), geoip.ErrInvalid) {
+	if !errors.Is(altered.Save(s.GeoPath(), geoip.Keys{m.Public}), geoip.ErrInvalid) {
 		t.Fatal("modified data accepted")
 	}
 	altered = b
 	altered.Signature = "invalid"
-	if !errors.Is(altered.Save(s.GeoPath(), m.Public), geoip.ErrInvalid) {
+	if !errors.Is(altered.Save(s.GeoPath(), geoip.Keys{m.Public}), geoip.ErrInvalid) {
 		t.Fatal("invalid signature accepted")
 	}
 	if restart().View().GeoVersion != b.Version {

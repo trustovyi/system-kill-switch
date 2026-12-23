@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -24,8 +23,8 @@ var geoBase, geoRelayIP, geoRelayHost, geoPin, geoSpare string
 // Only a fresh, device-bound server proof can authorize removal of firewall rules.
 var errNoAccess = errors.New("subscription access ended")
 
-func refreshGeo(path, base string, key ed25519.PublicKey, client http.Client) error {
-	cached, err := geoip.Load(path, key)
+func refreshGeo(path, base string, keys geoip.Keys, client http.Client) error {
+	cached, err := geoip.Load(path, keys)
 	if err != nil {
 		return err
 	}
@@ -86,11 +85,11 @@ func refreshGeo(path, base string, key ed25519.PublicKey, client http.Client) er
 		id := deviceHWID()
 		sig, err := base64.RawURLEncoding.DecodeString(reply.Proof)
 		message := "sks/no-access/v1:" + id + ":" + nonce + ":" + cached.Grant
-		if id == "" || err != nil || !ed25519.Verify(key, []byte(message), sig) {
+		if id == "" || err != nil || !keys.Verify([]byte(message), sig) {
 			return geoip.ErrInvalid
 		}
 		// A different activation may have replaced the grant while the request was in flight.
-		current, err := geoip.Load(path, key)
+		current, err := geoip.Load(path, keys)
 		if err != nil || current.Grant != cached.Grant {
 			return geoip.ErrInvalid
 		}
@@ -100,5 +99,5 @@ func refreshGeo(path, base string, key ed25519.PublicKey, client http.Client) er
 		return nil
 	}
 	reply.Geo.Grant = cached.Grant
-	return reply.Geo.Save(path, key)
+	return reply.Geo.Save(path, keys)
 }

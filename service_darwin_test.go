@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/trustovyi/system-kill-switch/geoip"
 	"github.com/trustovyi/system-kill-switch/internal/update"
 	"net/http"
 	"net/http/httptest"
@@ -104,8 +105,16 @@ func runFixtureUpdate(t *testing.T, target, file, oldVer, newVer string) {
 		}
 	}))
 	defer srv.Close()
+	api, keys := srv.URL, geoip.Keys{license}
+	if dir := os.Getenv("SKS_COPY_POLICY"); dir != "" {
+		// A local copy of the server signs the approval; the keys are the ones built into the program.
+		api, keys = os.Getenv("SKS_COPY_API"), geoip.ServerKeys()
+		if err := os.WriteFile(filepath.Join(dir, "releases.json"), []byte(fmt.Sprintf(`{%q:%q}`, newVer, digest)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	job := update.Job{Base: srv.URL, Current: oldVer, Key: pub, Temp: t.TempDir(), Name: "System-Kill-Switch-macos.dmg",
-		Authorize: func(v, h string) error { return update.Confirm(srv.URL, license, v, h) },
+		Authorize: func(v, h string) error { return update.Confirm(api, keys, v, h) },
 		Install:   func(path, v string, commit func() error) error { return replaceApp(target, path, v, commit) }}
 	if state := job.Run(func() bool { return true }, false); state.Installed != newVer || state.Failed {
 		t.Fatalf("upgrade failed: %+v", state)

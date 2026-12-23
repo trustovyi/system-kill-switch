@@ -43,7 +43,7 @@ func New() *Mock {
 }
 
 func (m *Mock) Client(device license.Device) license.Client {
-	return license.NewClient(m.Server.URL, m.Public, device, m.Server.Client().Transport)
+	return license.NewClient(m.Server.URL, geoip.Keys{m.Public}, device, m.Server.Client().Transport)
 }
 
 func (m *Mock) SetAccount(status string, settings license.Settings) {

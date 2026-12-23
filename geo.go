@@ -28,14 +28,14 @@ func geoDir() string { return filepath.Join(configDir(), "geo") }
 func geoFile() string { return filepath.Join(geoDir(), "countries.json") }
 
 func importGeo(path string) error {
-	b, err := geoip.Load(path, geoip.Key())
+	b, err := geoip.Load(path, geoip.ServerKeys())
 	if err != nil {
 		return err
 	}
 	if err := ensureStatusDir(configDir()); err != nil {
 		return err
 	}
-	return b.Save(geoFile(), geoip.Key())
+	return b.Save(geoFile(), geoip.ServerKeys())
 }
 
 // mergePrefixes убирает дубли и вложенные сети (меньше правил — быстрее файрвол).
@@ -64,7 +64,7 @@ func readDirect(ccs []string) ([]netip.Prefix, string, error) {
 	if len(ccs) == 0 {
 		return nil, "", nil
 	}
-	b, lists, err := geoip.Read(geoFile(), geoip.Key())
+	b, lists, err := geoip.Read(geoFile(), geoip.ServerKeys())
 	if err != nil {
 		return nil, "", err
 	}

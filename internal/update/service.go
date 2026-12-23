@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/trustovyi/system-kill-switch/geoip"
 )
 
 type State struct {
@@ -56,15 +58,15 @@ type Approval struct {
 	Proof    string `json:"proof"`
 }
 
-func (a Approval) Valid(key ed25519.PublicKey, v, hash, nonce string) bool {
+func (a Approval) Valid(keys geoip.Keys, v, hash, nonce string) bool {
 	sig, err := base64.RawURLEncoding.DecodeString(a.Proof)
-	return err == nil && a.Manifest == hash && len(key) == ed25519.PublicKeySize &&
-		ed25519.Verify(key, []byte("vpnlock/install/v1:"+v+":"+hash+":"+nonce), sig)
+	return err == nil && a.Manifest == hash &&
+		keys.Verify([]byte("vpnlock/install/v1:"+v+":"+hash+":"+nonce), sig)
 }
 
 var Denied = errors.New("release not approved")
 
-func Confirm(base string, key ed25519.PublicKey, v, hash string) error {
+func Confirm(base string, keys geoip.Keys, v, hash string) error {
 	n := make([]byte, 32)
 	if _, err := rand.Read(n); err != nil {
 		return err
@@ -88,7 +90,7 @@ func Confirm(base string, key ed25519.PublicKey, v, hash string) error {
 	if err != nil {
 		return err
 	}
-	if json.Unmarshal(data, &a) != nil || !a.Valid(key, v, hash, nonce) {
+	if json.Unmarshal(data, &a) != nil || !a.Valid(keys, v, hash, nonce) {
 		return Denied
 	}
 	return nil

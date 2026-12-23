@@ -683,6 +683,13 @@ func (u *ui) activateKey() {
 		}
 		if err != nil {
 			u.licenseError = err.Error()
+			return
+		}
+		if updated && !u.busy {
+			// The running protection may hold a country list and grant of a previous key.
+			if args := refreshArgs(u.session.View(), u.status(), true); len(args) > 0 {
+				u.runCore("Применяю настройки…", args...)
+			}
 		}
 	})
 }
