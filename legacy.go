@@ -32,16 +32,16 @@ func copyLegacyGeoIfNeeded(dstFile, legacyDir string) {
 	if dstFile == "" || legacyDir == "" {
 		return
 	}
-	if _, err := geoip.Load(dstFile, geoip.Key()); err == nil {
+	if _, err := geoip.Load(dstFile, geoip.ServerKeys()); err == nil {
 		return
 	}
 	src := filepath.Join(legacyDir, "geo", "countries.json")
-	b, err := geoip.Load(src, geoip.Key())
+	b, err := geoip.Load(src, geoip.ServerKeys())
 	if err != nil {
 		return
 	}
 	_ = ensureStatusDir(filepath.Dir(filepath.Dir(dstFile)))
-	_ = b.Save(dstFile, geoip.Key())
+	_ = b.Save(dstFile, geoip.ServerKeys())
 }
 
 // migrateLegacyAndTurnOn enables System Kill Switch first (preserving active_since

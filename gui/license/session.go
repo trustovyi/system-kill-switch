@@ -162,7 +162,7 @@ func (s *Session) install(response Response) error {
 	defer s.mu.Unlock()
 	if response.Geo != nil {
 		if response.Geo.Data != "" {
-			if err := response.Geo.Save(s.GeoPath(), s.client.key); err != nil {
+			if err := response.Geo.Save(s.GeoPath(), s.client.keys); err != nil {
 				return ErrStorage
 			}
 		} else if s.cachedVersion() != response.Geo.Version {
@@ -211,7 +211,7 @@ func (s *Session) GeoPath() string {
 	return filepath.Join(filepath.Dir(s.store.path), "countries.json")
 }
 func (s *Session) cachedVersion() string {
-	b, err := geoip.Load(s.GeoPath(), s.client.key)
+	b, err := geoip.Load(s.GeoPath(), s.client.keys)
 	if err != nil {
 		return ""
 	}

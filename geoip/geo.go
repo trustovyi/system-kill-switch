@@ -2,7 +2,6 @@
 package geoip
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -24,16 +23,11 @@ type Bundle struct {
 	Data      string `json:"data"`
 }
 
-func Key() ed25519.PublicKey {
-	key, _ := base64.RawURLEncoding.DecodeString(publicKey)
-	return key
-}
-
-func (b Bundle) Verify(key ed25519.PublicKey) (map[string][]netip.Prefix, error) {
+func (b Bundle) Verify(keys Keys) (map[string][]netip.Prefix, error) {
 	sum := sha256.Sum256([]byte(b.Data))
 	sig, err := base64.RawURLEncoding.DecodeString(b.Signature)
-	if len(key) != ed25519.PublicKeySize || err != nil || b.Version != hex.EncodeToString(sum[:]) ||
-		!ed25519.Verify(key, []byte("vpnlock/geo/v1:"+b.Version), sig) {
+	if err != nil || b.Version != hex.EncodeToString(sum[:]) ||
+		!keys.Verify([]byte("vpnlock/geo/v1:"+b.Version), sig) {
 		return nil, ErrInvalid
 	}
 	var lists map[string][]netip.Prefix
@@ -59,11 +53,11 @@ func (b Bundle) Verify(key ed25519.PublicKey) (map[string][]netip.Prefix, error)
 	return lists, nil
 }
 
-func Load(path string, key ed25519.PublicKey) (Bundle, error) {
-	b, _, err := Read(path, key)
+func Load(path string, keys Keys) (Bundle, error) {
+	b, _, err := Read(path, keys)
 	return b, err
 }
-func Read(path string, key ed25519.PublicKey) (Bundle, map[string][]netip.Prefix, error) {
+func Read(path string, keys Keys) (Bundle, map[string][]netip.Prefix, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return Bundle{}, nil, ErrMissing
@@ -74,7 +68,7 @@ func Read(path string, key ed25519.PublicKey) (Bundle, map[string][]netip.Prefix
 	if err != nil || json.Unmarshal(raw, &b) != nil {
 		return Bundle{}, nil, ErrInvalid
 	}
-	lists, err := b.Verify(key)
+	lists, err := b.Verify(keys)
 	if err != nil {
 		return Bundle{}, nil, err
 	}
@@ -82,8 +76,8 @@ func Read(path string, key ed25519.PublicKey) (Bundle, map[string][]netip.Prefix
 }
 
 // Save replaces only a verified snapshot and never truncates the previous file.
-func (b Bundle) Save(path string, key ed25519.PublicKey) error {
-	if _, err := b.Verify(key); err != nil {
+func (b Bundle) Save(path string, keys Keys) error {
+	if _, err := b.Verify(keys); err != nil {
 		return err
 	}
 	dir := filepath.Dir(path)
@@ -108,5 +102,3 @@ func (b Bundle) Save(path string, key ed25519.PublicKey) error {
 	}
 	return os.Rename(f.Name(), path)
 }
-
-var publicKey = "czJalGjjYoPSMKFy9MtlTFdwFSNumgv3y8olEYnRJ0s"

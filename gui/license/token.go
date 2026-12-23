@@ -1,12 +1,13 @@
 package license
 
 import (
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/trustovyi/system-kill-switch/geoip"
 )
 
 const (
@@ -42,10 +43,10 @@ func NormalizeKey(input string) (string, error) {
 }
 
 // The signature covers the decoded payload bytes. No JSON re-encoding is used.
-func verifyClaims(token string, key ed25519.PublicKey, deviceID string) (Claims, error) {
+func verifyClaims(token string, keys geoip.Keys, deviceID string) (Claims, error) {
 	var claims Claims
 	payload, signature, ok := strings.Cut(token, ".")
-	if !ok || len(key) != ed25519.PublicKeySize || deviceID == "" {
+	if !ok || deviceID == "" {
 		return claims, ErrToken
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(payload)
@@ -53,7 +54,7 @@ func verifyClaims(token string, key ed25519.PublicKey, deviceID string) (Claims,
 		return claims, ErrToken
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(signature)
-	if err != nil || !ed25519.Verify(key, raw, sig) {
+	if err != nil || !keys.Verify(raw, sig) {
 		return claims, ErrToken
 	}
 	if json.Unmarshal(raw, &claims) != nil || claims.KeyID == "" ||
@@ -64,8 +65,8 @@ func verifyClaims(token string, key ed25519.PublicKey, deviceID string) (Claims,
 	return claims, nil
 }
 
-func VerifyToken(token string, key ed25519.PublicKey, deviceID string, now time.Time) (Claims, error) {
-	claims, err := verifyClaims(token, key, deviceID)
+func VerifyToken(token string, keys geoip.Keys, deviceID string, now time.Time) (Claims, error) {
+	claims, err := verifyClaims(token, keys, deviceID)
 	if err != nil {
 		return Claims{}, err
 	}

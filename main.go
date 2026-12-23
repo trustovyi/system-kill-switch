@@ -19,7 +19,7 @@ import (
 	"github.com/trustovyi/system-kill-switch/internal/boot"
 )
 
-var version = "1.0.2"
+var version = "1.0.3"
 
 func usage() {
 	fmt.Print(`System Kill Switch (` + version + `) — интернет только через VPN
@@ -88,7 +88,7 @@ func main() {
 		ensureAdmin(args)
 		cfg := applyFlags("set", rest)
 		if cfg.Enabled && len(cfg.Direct) > 0 {
-			_, err := geoip.Load(geoFile(), geoip.Key())
+			_, err := geoip.Load(geoFile(), geoip.ServerKeys())
 			exitOn(err)
 		}
 		if cfg.Subscription != "" && len(cfg.SubServers) == 0 {
@@ -396,7 +396,7 @@ func refreshExisting(cfg Config, path string, active func() bool, ready func(Con
 		return nil
 	}
 	if len(cfg.Direct) > 0 {
-		if _, err := geoip.Load(path, geoip.Key()); err != nil {
+		if _, err := geoip.Load(path, geoip.ServerKeys()); err != nil {
 			if active() {
 				return nil
 			}
@@ -421,7 +421,7 @@ func stopIfExpired(result error, cfg Config, off func() error, save func(Config)
 func refreshReady(cfg Config) error {
 	ts := time.Now().Format("2006-01-02 15:04:05")
 	// Runs under the OS scheduler, independently of the window and auto-update setting.
-	err := refreshGeo(geoFile(), geoBase, geoip.Key(), http.Client{})
+	err := refreshGeo(geoFile(), geoBase, geoip.ServerKeys(), http.Client{})
 	if stopped, stopErr := stopIfExpired(err, cfg, backendOff, saveConfig); stopped {
 		if stopErr == nil {
 			appliedAt = 0

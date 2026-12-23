@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"github.com/trustovyi/system-kill-switch/geoip"
 	"io"
 	"math/big"
 	"net/http"
@@ -105,7 +106,7 @@ func TestStatusViaIndependentBackup(t *testing.T) {
 		t.Fatal("no replacement")
 	}
 	c.base = strings.TrimSuffix(req.URL.String(), "/lock/v1/status")
-	c.key = pub
+	c.keys = geoip.Keys{pub}
 	c.device.ID = "test"
 	if _, err := c.Status(context.Background(), "fixture"); !errors.Is(err, ErrToken) {
 		t.Fatal("unsigned relay response was not rejected as ErrToken")
