@@ -19,7 +19,7 @@ import (
 	"github.com/trustovyi/system-kill-switch/internal/boot"
 )
 
-var version = "1.0.3"
+var version = "1.0.4"
 
 func usage() {
 	fmt.Print(`System Kill Switch (` + version + `) — интернет только через VPN
