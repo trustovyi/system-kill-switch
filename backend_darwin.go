@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/trustovyi/system-kill-switch/internal/boot"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,9 @@ func backendOn(p Plan) error {
 		return err
 	}
 	// включаем pf со своей «ссылкой», чтобы при выключении не сломать другие программы
-	if _, err := os.Stat(tokenPath()); err != nil {
+	token, err := os.Stat(tokenPath())
+	info, _ := pfRun("", "-s", "info")
+	if pfNeedsEnable(token, err, boot.Start(), info) {
 		out, err := pfRun("", "-E")
 		if err != nil {
 			return err
@@ -60,6 +63,12 @@ func backendOn(p Plan) error {
 	// сбросить уже установленные соединения, чтобы они не шли мимо VPN
 	_, _ = pfRun("", "-F", "states")
 	return nil
+}
+
+// pfNeedsEnable reports whether pf must be switched on again. macOS starts with pf off, and a token
+// saved before the restart no longer holds it on, so the file alone proves nothing.
+func pfNeedsEnable(token os.FileInfo, err error, bootTime int64, info string) bool {
+	return err != nil || token.ModTime().Unix() < bootTime || !strings.Contains(info, "Status: Enabled")
 }
 
 func backendOff() error {
