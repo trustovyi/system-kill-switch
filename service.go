@@ -57,6 +57,23 @@ func refreshDue(dir string, now time.Time, bootTime int64) bool {
 	return err != nil || now.Sub(stamp.ModTime()) >= 30*time.Minute || now.Sub(stamp.ModTime()) < 0 || stamp.ModTime().Unix() < bootTime
 }
 
+// refreshOrRecheck writes the status on every run: the window trusts only the rules
+// read from the firewall, never the remembered button.
+func refreshOrRecheck(dir string, due bool, refresh func() error, write func(string)) error {
+	if !due {
+		write(lastError(dir))
+		return nil
+	}
+	_ = writePublic(dir, "refresh.try", nil)
+	if err := refresh(); err != nil {
+		write(err.Error())
+		return err
+	}
+	write("")
+	_ = writePublic(dir, "refresh.time", nil)
+	return nil
+}
+
 // Only the system scheduler invokes this entry point. A manual update must
 // never trigger firewall changes. Firewall refresh has its own 30-minute clock
 // (with a 5-minute backoff on errors so retries never fire every minute).
@@ -65,19 +82,7 @@ func scheduled() error {
 	if err := ensureStatusDir(dir); err != nil {
 		return err
 	}
-	var refreshErr error
-	if refreshDue(dir, time.Now(), boot.Start()) {
-		_ = writePublic(dir, "refresh.try", nil)
-		refreshErr = refresh()
-		if refreshErr != nil {
-			writeStatus(refreshErr.Error())
-		} else {
-			writeStatus("")
-		}
-		if refreshErr == nil {
-			_ = writePublic(dir, "refresh.time", nil)
-		}
-	}
+	refreshErr := refreshOrRecheck(dir, refreshDue(dir, time.Now(), boot.Start()), refresh, writeStatus)
 	if !installedBundle() {
 		return refreshErr
 	}

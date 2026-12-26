@@ -32,6 +32,7 @@ type Status struct {
 	DirectNets  int           `json:"direct_nets,omitempty"`
 	Entries     []EntryStatus `json:"entries,omitempty"`
 	Updated     string        `json:"updated"`
+	CheckedAt   int64         `json:"checked_at,omitempty"` // when the real firewall rules were last read
 }
 
 func writeStatus(errMsg string) {
@@ -47,6 +48,7 @@ func writeStatus(errMsg string) {
 		AllowLAN:    cfg.AllowLAN,
 		LastError:   errMsg,
 		Updated:     time.Now().Format("2006-01-02 15:04:05"),
+		CheckedAt:   time.Now().Unix(),
 	}
 	st.Entries = cfg.Entries
 	st.Direct = cfg.Direct
@@ -63,6 +65,16 @@ func writeStatus(errMsg string) {
 	if err := publishStatus(configDir(), st, time.Now().Unix(), boot.Start()); err != nil {
 		fmt.Fprintln(os.Stderr, "Не удалось записать состояние защиты:", err)
 	}
+}
+
+// lastError keeps the message of the last refresh while the rules alone are re-read.
+func lastError(dir string) string {
+	var st Status
+	data, err := os.ReadFile(filepath.Join(dir, "status.json"))
+	if err != nil || json.Unmarshal(data, &st) != nil {
+		return ""
+	}
+	return st.LastError
 }
 
 // The first geo import may already have created the parent with mode 0700.

@@ -372,7 +372,7 @@ func (u *ui) onToggle() {
 		u.runCore("Проверяю статус…", "status")
 		return
 	}
-	if u.running() {
+	if u.running() && !u.canRepair() {
 		u.runCore("Выключаю…", "off")
 		return
 	}

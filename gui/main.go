@@ -79,7 +79,22 @@ type Status struct {
 	Checks      []Check       `json:"checks"`
 	Entries     []EntryStatus `json:"entries"`
 	Direct      []string      `json:"direct"`
+	CheckedAt   int64         `json:"checked_at"`
 }
+
+// The service reads the firewall every minute, on Linux every 30 minutes.
+func statusLimit(goos string) time.Duration {
+	if goos == "linux" {
+		return 35 * time.Minute
+	}
+	return 5 * time.Minute
+}
+
+// working: the rules are in the firewall and passed every check. The saved button state is not proof.
+func (s Status) working() bool { return !s.unreadable && s.Active && s.checksOK() }
+
+// broken: protection was switched on, or some of its rules remain, but it does not protect.
+func (s Status) broken() bool { return !s.unreadable && (s.Enabled || s.Active) && !s.working() }
 
 func (s Status) checksOK() bool {
 	for _, c := range s.Checks {
@@ -150,6 +165,10 @@ func readStatusFile(path string, bootTime int64) Status {
 	if err != nil || json.Unmarshal(data, &st) != nil || st.Updated == "" || (st.Active && st.ActiveSince > 0 && st.ActiveSince < bootTime) {
 		return Status{unreadable: true}
 	}
+	// An old answer proves nothing about the rules now. Cores before 1.0.5 do not report the time.
+	if st.CheckedAt > 0 && time.Since(time.Unix(st.CheckedAt, 0)) > statusLimit(runtime.GOOS) {
+		return Status{unreadable: true}
+	}
 	return st
 }
 
@@ -173,7 +192,7 @@ func (u *ui) runClock(stop <-chan struct{}) {
 }
 
 func (u *ui) updateElapsed() {
-	if !u.st.Active || u.st.ActiveSince <= 0 || u.st.unreadable {
+	if !u.st.working() || u.st.ActiveSince <= 0 {
 		u.elapsed.Hide()
 		return
 	}
@@ -479,6 +498,11 @@ func (u *ui) build() {
 
 func (u *ui) licenseStatus() string { return u.session.View().Account.Status }
 
+const brokenTitle = "Защита не работает"
+
+// canRepair: the button puts the rules back instead of switching off what is not working.
+func (u *ui) canRepair() bool { return u.st.broken() && u.licenseStatus() == license.Active }
+
 func (u *ui) running() bool { return u.st.Enabled || u.st.Active }
 
 func (u *ui) render() {
@@ -487,15 +511,20 @@ func (u *ui) render() {
 	status, running := account.Status, u.running()
 	licensed := status != ""
 	u.shield.Resource = shieldOff
+	broken := u.st.broken()
+	u.title.Importance = widget.MediumImportance
+	u.title.SizeName = theme.SizeNameSubHeadingText
 	u.title.SetText("Защита выключена")
-	if running {
+	if u.st.working() {
 		u.shield.Resource = shieldOn
 		u.title.SetText("Защита включена")
 	}
 	if u.st.unreadable {
 		u.title.SetText("Статус недоступен")
-	} else if running && !u.st.Active {
-		u.title.SetText("Защита не активна")
+	} else if broken {
+		u.title.Importance = widget.DangerImportance
+		u.title.SizeName = theme.SizeNameHeadingText
+		u.title.SetText(brokenTitle)
 	}
 	u.updateElapsed()
 	u.subtitle.Show()
@@ -506,13 +535,15 @@ func (u *ui) render() {
 		u.subtitle.SetText(u.coreMessage)
 	case u.st.unreadable:
 		u.subtitle.SetText("Нужна проверка состояния защиты")
+	case broken:
+		u.subtitle.SetText("Интернет может идти мимо VPN")
 	case !licensed && running:
 		u.subtitle.SetText("Защита включена · можно выключить")
 	case !licensed:
 		u.subtitle.SetText("Активация по ключу из Mini App")
 	case !running:
 		u.subtitle.SetText("Интернет работает и без VPN")
-	case u.st.Active && u.st.checksOK():
+	case u.st.working():
 		u.check.Importance = widget.SuccessImportance
 		u.check.SetText("правила проверены ✓")
 		u.check.Show()
@@ -522,14 +553,8 @@ func (u *ui) render() {
 		u.subtitle.SetText(wrapSubtitle(verifiedProtectionText(u.st.Direct), func(line string) bool {
 			return fyne.MeasureText(line, 13, u.subtitle.TextStyle).Width <= width
 		}))
-	default:
-		u.subtitle.Hide()
-		u.check.Importance = widget.WarningImportance
-		u.check.SetText("Правила применились не полностью")
-		u.check.Show()
-		u.headerLayout.Layout = layout.NewCustomPaddedLayout(4, 7, 0, 0)
 	}
-	if !licensed {
+	if !licensed && !broken {
 		u.title.SetText("System Kill Switch")
 	}
 
@@ -570,6 +595,10 @@ func (u *ui) render() {
 		u.toggle.SetText("Выключить")
 		u.toggle.Importance = widget.DangerImportance
 	}
+	if u.canRepair() {
+		u.toggle.SetText("Включить снова")
+		u.toggle.Importance = widget.HighImportance
+	}
 	if u.st.unreadable {
 		u.toggle.SetText("Проверить статус")
 	}
@@ -602,7 +631,7 @@ func (u *ui) render() {
 	}
 	u.errLabel.SetText(errText)
 	visible(u.errLabel, errText != "")
-	visible(u.closeHint, u.st.Active)
+	visible(u.closeHint, u.st.working())
 	if u.busy || (u.requesting && !licensed) {
 		if !u.progress.Visible() {
 			u.progress.Show()
@@ -617,13 +646,13 @@ func (u *ui) render() {
 	u.toggle.Refresh()
 	if u.desk != nil {
 		icon, text := trayOff, "⚪ Защита выключена"
-		if running {
+		if u.st.working() {
 			icon, text = trayOn, "✅ Защита включена"
 		}
 		if u.st.unreadable {
 			text = "Статус недоступен"
-		} else if running && !u.st.Active {
-			icon, text = trayOff, "Защита не активна"
+		} else if broken {
+			icon, text = trayOff, "⚠️ "+brokenTitle
 		}
 		label := u.toggle.Text
 		if u.trayState.Label != text || u.trayTog.Label != label || u.trayTog.Disabled == canToggle {
