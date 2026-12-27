@@ -106,6 +106,7 @@ function Add-Graphics {
   if (-not (Test-Path $f)) { Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z' -OutFile $f }
   if ((Get-FileHash $f).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw 'mesa hash mismatch' }
   7z e $f "-o$app" -y x64/opengl32.dll x64/libgallium_wgl.dll | Out-Null
+  $env:GALLIUM_DRIVER = 'llvmpipe' # без видеокарты Mesa сама выбирает Direct3D и падает
   Check (Test-Path "$app\opengl32.dll") 'программный видеодрайвер рядом с окном'
 }
 function Shot([string]$name) {
