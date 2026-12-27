@@ -85,7 +85,9 @@ function Start-Watch {
 }
 function Stop-Watch($job) {
   New-Item (Join-Path $logs 'stop') -Force | Out-Null
-  $open, $n = (Receive-Job $job -Wait -AutoRemoveJob) -split ' '
+  Wait-Job $job -Timeout 30 | Out-Null
+  $open, $n = (Receive-Job $job) -split ' '
+  Remove-Job $job -Force -ErrorAction SilentlyContinue
   Check ([int]$n -gt 50 -and [int]$open -eq 0) "защита не прерывалась: проб $n, открыто $open"
 }
 # Служба сама запускает проверенный установщик новой версии, как при автообновлении.
