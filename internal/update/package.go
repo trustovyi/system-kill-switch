@@ -15,7 +15,11 @@ import (
 	"time"
 )
 
+// Newer compares release numbers. A test build "1.0.5-test" gives way to the release 1.0.5.
 func Newer(next, current string) bool {
+	if release, test := strings.CutSuffix(current, "-test"); test {
+		return next == release || Newer(next, release)
+	}
 	parse := func(s string) ([3]int, bool) {
 		var parts [3]int
 		fields := strings.Split(s, ".")
