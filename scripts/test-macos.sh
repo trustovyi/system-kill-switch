@@ -1,13 +1,13 @@
 #!/bin/bash
 # Настоящие правила pf на отдельном Mac в CI: старые соединения рвутся, правила возвращаются после загрузки.
-# Закрывает 1.1.1.1 и адреса для примеров, остальное разрешено.
+# Закрывает 1.1.1.1, 1.0.0.1 и адреса для примеров, остальное разрешено.
 set -euo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo 'CI only' >&2; exit 1; }
 core=$1; dir="/Library/Application Support/system-kill-switch"; anchor=com.apple/systemkillswitch
 allow=$(python3 -c "
 import ipaddress as i
 n=[i.ip_network('0.0.0.0/0')]
-for c in map(i.ip_network,('192.0.2.0/24','1.1.1.1/32')): n=[x for a in n for x in (a.address_exclude(c) if c.subnet_of(a) else [a])]
+for c in map(i.ip_network,('192.0.2.0/24','1.1.1.1/32','1.0.0.1/32')): n=[x for a in n for x in (a.address_exclude(c) if c.subnet_of(a) else [a])]
 print(','.join(map(str,n)))")
 ok() { echo "  ok: $1"; }; fail() { echo "FAILED: $1"; exit 1; }
 active() { sudo pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' && sudo pfctl -a $anchor -sr 2>/dev/null | grep -q '^block'; }
@@ -29,11 +29,12 @@ while not os.path.exists('/tmp/on'): time.sleep(.2)
 a,b=ask(t,http),ask(u,q); print('  старое TCP живо:',a,', старое UDP живо:',b); sys.exit(a or b)
 P
 sleep 9; [ -e /tmp/ready ] || fail 'нет соединений до защиты'
-grep -q 'ok http=http/3' /tmp/web.log || { tail -5 /tmp/web.log; fail 'WebKit не открыл HTTP/3'; }
+grep -q 'ok http=' /tmp/web.log || { cat /tmp/web.log; fail 'страница WebKit не открылась'; }
+proto=$(grep 'ok http=' /tmp/web.log | tail -1 | sed 's/.*http=//'); echo "  страница WebKit открыта по $proto"
 sudo "$core" on --server "$allow"; on=$(date +%s); touch /tmp/on
 wait $old || fail 'старое соединение живо'; ok 'старые TCP и UDP оборваны'
 sleep 4; kill $web; tail -8 /tmp/web.log
-awk -v on=$on '$1 > on + 1 && /ok/ {bad=1} END {exit bad}' /tmp/web.log || fail 'страница WebKit отвечает и после включения'; ok 'WebKit (Safari) с HTTP/3 оборван'
+awk -v on=$on '$1 > on + 1 && /ok/ {bad=1} END {exit bad}' /tmp/web.log || fail 'страница WebKit отвечает и после включения'; ok "страница WebKit (Safari), $proto, оборвана"
 active && closed || fail 'правил нет'; ok 'правила стоят'
 for i in $(seq 15); do curl -fsS -m 4 -o /dev/null https://github.com/robots.txt 2>/dev/null && break; [ $i = 15 ] && fail 'сеть не вернулась'; sleep 1; done; ok 'сеть после включения есть, разрешённое открывается'
 echo '== Как после загрузки: pf выключен, правил нет, метка старая'

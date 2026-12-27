@@ -10,6 +10,6 @@ setInterval(async()=>{const c=new AbortController();setTimeout(()=>c.abort(),900
 """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
 let v = WKWebView(frame: w.contentView!.bounds, configuration: cfg); w.contentView!.addSubview(v); w.orderFrontRegardless()
-v.load(URLRequest(url: URL(string: "https://1.1.1.1/cdn-cgi/trace")!))
+v.load(URLRequest(url: URL(string: "https://one.one.one.one/cdn-cgi/trace")!))
 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { v.reload() }
 app.run()
