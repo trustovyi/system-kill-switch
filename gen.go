@@ -196,10 +196,10 @@ func tapMark(addrs []netip.Addr) string {
 	return "tap:" + strings.Join(s, " ")
 }
 
-// GenWinTap prints the addresses of TAP adapters, one per line, in a stable order. Windows counts them
-// as Ethernet by the medium (NdisMedium 0). Wintun and WireGuard have another one and need nothing.
+// GenWinTap prints the addresses of TAP adapters, one per line, in a stable order. Drivers up to
+// 9.23 call themselves Ethernet (type 6). Later ones, Wintun and WireGuard do not and need nothing.
 func GenWinTap() string {
-	return `Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { -not $_.HardwareInterface -and $_.NdisMedium -eq 0 -and ($_.InterfaceType -eq 53 -or $_.ComponentID -match 'tap|vpn') } |
+	return `Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceType -eq 6 -and -not $_.HardwareInterface -and $_.ComponentID -match 'tap|vpn' } |
   ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue } | ForEach-Object { ($_.IPAddress -split '%')[0] } |
   Where-Object { $_ -notlike 'fe80:*' -and $_ -notlike '169.254.*' } | Sort-Object -Unique
 `

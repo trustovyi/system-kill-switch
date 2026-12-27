@@ -57,12 +57,13 @@ function New-Wintun([string]$name) {
   }
   [Wintun]::Create($name); Start-Sleep 2
 }
+# 9.23 — последний драйвер, который называет себя Ethernet: такие стоят со старыми VPN.
 function New-Tap([string]$name) {
   $exe = Join-Path $env:RUNNER_TEMP 'tap.exe'
-  Invoke-WebRequest 'https://build.openvpn.net/downloads/releases/tap-windows-9.24.7-I601-Win10.exe' -OutFile $exe
-  if ((Get-FileHash $exe).Hash -ne '1C44E77AB148DDFB174DE8041100EFC38C4F23500183FAFF88F9BADAC5782E3C') { throw 'tap hash mismatch' }
+  Invoke-WebRequest 'https://build.openvpn.net/downloads/releases/tap-windows-9.23.3-I601-Win10.exe' -OutFile $exe
+  if ((Get-FileHash $exe).Hash -ne '3EAC6C53461448564B9197854210006007DD1FFF5CC140842E85B8741117D136') { throw 'tap hash mismatch' }
   $was = @(Get-NetAdapter -IncludeHidden).InterfaceGuid
-  Start-Process $exe -ArgumentList '/S' -Wait
+  $p = Start-Process $exe -ArgumentList '/S' -PassThru; if (-not $p.WaitForExit(60000)) { throw 'TAP installer waits' }
   $a = $null; for ($i = 0; $i -lt 40 -and -not $a; $i++) { Start-Sleep -Milliseconds 500; $a = Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceGuid -notin $was -and $_.ComponentID -match 'tap' } | Select-Object -First 1 }
   if (-not $a) { throw 'TAP adapter did not appear' }
   Rename-NetAdapter -Name $a.Name -NewName $name; [Tap]::Plug($a.InterfaceGuid); Start-Sleep 2

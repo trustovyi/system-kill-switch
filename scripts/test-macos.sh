@@ -12,6 +12,12 @@ print(','.join(map(str,n)))")
 ok() { echo "  ok: $1"; }; fail() { echo "FAILED: $1"; exit 1; }
 active() { sudo pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' && sudo pfctl -a $anchor -sr 2>/dev/null | grep -q '^block'; }
 closed() { ! curl -s -m 4 -o /dev/null http://1.1.1.1/; }
+# Сторож: проверка зависла или сеть пропала. Возвращает сеть, чтобы журнал дошёл.
+sudo -v; me=$$
+( sleep 150; echo 'СТОРОЖ: время вышло'; ifconfig -a | grep -E '^en|inet |status'; netstat -rn -f inet | head -6; tail -5 /tmp/web.log
+  sudo pfctl -d; for i in $(ifconfig -l | tr ' ' '\n' | grep '^en'); do sudo ifconfig $i up; done; sudo pkill -9 -f systemkillswitch; kill -9 $me ) & dog=$!
+trap 'kill $dog 2>/dev/null; pkill -f /tmp/web || true' EXIT
+net() { echo "  сеть $1: $(ifconfig -l | tr ' ' '\n' | grep '^en' | while read i; do printf '%s=%s ' $i "$(ipconfig getifaddr $i || echo -)"; done) шлюз $(route -n get default 2>/dev/null | awk '/gateway/{print $2}')"; }
 swiftc -O scripts/webkit-flow.swift -o /tmp/web
 sudo pfctl -d 2>/dev/null || true
 echo '== Старые соединения'
@@ -31,7 +37,7 @@ P
 sleep 9; [ -e /tmp/ready ] || fail 'нет соединений до защиты'
 grep -q 'ok http=' /tmp/web.log || { cat /tmp/web.log; fail 'страница WebKit не открылась'; }
 proto=$(grep 'ok http=' /tmp/web.log | tail -1 | sed 's/.*http=//'); echo "  страница WebKit открыта по $proto"
-sudo "$core" on --server "$allow"; on=$(date +%s); touch /tmp/on
+net до; sudo "$core" on --server "$allow"; on=$(date +%s); touch /tmp/on; net 'сразу после'
 wait $old || fail 'старое соединение живо'; ok 'старые TCP и UDP оборваны'
 sleep 4; kill $web; tail -8 /tmp/web.log
 awk -v on=$on '$1 > on + 1 && /ok/ {bad=1} END {exit bad}' /tmp/web.log || fail 'страница WebKit отвечает и после включения'; ok "страница WebKit (Safari), $proto, оборвана"
@@ -41,7 +47,7 @@ echo '== Как после загрузки: pf выключен, правил �
 sudo launchctl list | grep -i system-kill-switch || true
 sudo pfctl -a $anchor -F all 2>/dev/null; sudo pfctl -d 2>/dev/null || true; sudo touch -t 202601010000 "$dir/pf.token"
 active && fail 'правила не сняты'; closed && fail 'проверка не видит открытую сеть'
-sudo "$core" refresh; active && closed || fail 'правила не вернулись'; ok 'правила вернулись'
+net 'перед возвратом правил'; sudo "$core" refresh; active && closed || fail 'правила не вернулись'; ok 'правила вернулись'
 echo '== Выключает человек'
 sudo "$core" off; active && fail 'правила остались'; ok 'выключено'; sudo cat "$dir/events.log"
 echo 'Все сценарии прошли.'
