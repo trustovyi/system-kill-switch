@@ -79,7 +79,13 @@ func dirWithRights(path, sddl string) error {
 			return err
 		}
 		if ownedBySystem(path) {
-			return nil
+			// Older versions made it with the rights of the parent, where any user may add files.
+			dacl, _, err := sd.DACL()
+			if err != nil {
+				return err
+			}
+			return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+				windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 		}
 		if err := os.RemoveAll(path); err != nil {
 			return err
@@ -378,7 +384,7 @@ func ensureBundleShortcut() {}
 
 // leftovers of the last update: files that were running while the installer replaced them, and an unfinished download.
 func leftovers() {
-	for _, pattern := range []string{filepath.Join(programDir(), "*.old"), filepath.Join(requestDir(), "answer-*.json"), filepath.Join(stagingRoot(), ".sks-download-*")} {
+	for _, pattern := range []string{filepath.Join(programDir(), "*.old"), filepath.Join(requestDir(), "answer-*.json"), filepath.Join(stagingRoot(), "*"), filepath.Join(stagingRoot(), ".sks-*")} {
 		files, _ := filepath.Glob(pattern)
 		for _, f := range files {
 			_ = os.RemoveAll(f)

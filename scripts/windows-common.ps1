@@ -98,6 +98,21 @@ function Update([string]$file, [string]$version) {
   Check ((Get-Content "$data\update.json" -Raw | ConvertFrom-Json).Installed -eq $version) 'окно узнает о новой версии'
   Remove-Item "$data\test-setup.exe"
 }
+# На машинах GitHub нет видеодрайвера: на x64 окно рисует программный Mesa, на ARM64 оно не открывается.
+$canShow = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'X64'
+function Add-Graphics {
+  if (-not $canShow) { return }
+  $f = "$env:RUNNER_TEMP\mesa.7z"
+  if (-not (Test-Path $f)) { Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z' -OutFile $f }
+  if ((Get-FileHash $f).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw 'mesa hash mismatch' }
+  7z e $f "-o$app" -y x64/opengl32.dll x64/libgallium_wgl.dll | Out-Null
+  Check (Test-Path "$app\opengl32.dll") 'программный видеодрайвер рядом с окном'
+}
+function Shot([string]$name) {
+  Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+  $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = [Drawing.Bitmap]::new($b.Width, $b.Height)
+  [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$logs\$name.png")
+}
 # Всё, кроме 192.0.2.0/24: иначе защита отрежет сам компьютер CI.
 $target = 0xC0000200L; $list = @()
 for ($bits = 1; $bits -le 24; $bits++) { $size = 1L -shl (32 - $bits); $net = ($target -bxor $size); $net -= $net % $size

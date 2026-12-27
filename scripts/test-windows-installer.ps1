@@ -15,14 +15,14 @@ Turn-On; Turn-Off; Turn-On
 Check ((OldRules) -eq 0) 'в брандмауэре Windows правил программы нет'
 
 Step '2. Обновление при включённой защите и открытом окне'
-Start-Process $window; Start-Sleep 3; $old = (Get-Process 'systemkillswitch-app').Id
+Add-Graphics; Start-Process $window; Start-Sleep 6; Shot 'window-on'; $old = (Get-Process 'systemkillswitch-app').Id
 $created = (Get-Item "HKLM:\SYSTEM\CurrentControlSet\Services\$service").GetValue('ImagePath')
 $w = Start-Watch
 Update $NextSetup $NextVersion
 Stop-Watch $w
 Check-Installed $NextVersion
 Check ((Get-Item "HKLM:\SYSTEM\CurrentControlSet\Services\$service").GetValue('ImagePath') -eq $created) 'служба осталась та же'
-Wait-For { $p = Get-Process 'systemkillswitch-app' -ErrorAction SilentlyContinue; $p -and $p.Id -notcontains $old } 40 'окно само открылось заново'
+if ($canShow) { Wait-For { $p = Get-Process 'systemkillswitch-app' -ErrorAction SilentlyContinue; $p -and $p.Id -notcontains $old } 40 'окно само открылось заново'; Start-Sleep 5; Shot 'window-updated' }
 Step '2б. Старый установщик не откатывает новую версию'
 Install $Setup; Check ((& $core --version) -eq $NextVersion) 'версия прежняя'; Check (Blocked) 'защита работает'
 
@@ -34,7 +34,7 @@ Check (Blocked) 'защита включена'
 $end = (Get-Date).AddSeconds(20)
 while (Test-Path $core) { Stop-Process -Name systemkillswitch -Force -ErrorAction SilentlyContinue; Remove-Item $core -Force -ErrorAction SilentlyContinue; if ((Get-Date) -gt $end) { throw 'файл не удалился' } }
 $t = Get-Date; Wait-For { -not (Blocked) } 10 'интернет вернулся сам'; Write-Host "  за $([int]((Get-Date) - $t).TotalMilliseconds) мс, нашего файла нет"
-Start-Sleep 40; Check (-not (Blocked) -and (Online) -and -not (Test-Path $core)) 'через 40 секунд интернет открыт'
+Start-Sleep 40; Check (-not (Blocked) -and (Online) -and -not (Test-Path $core)) 'через 40 секунд интернет открыт'; Shot 'window-removed'
 Install $Setup; Check-Installed $Version
 Wait-For { Blocked } 10 'после повторной установки защита вернулась с прежними настройками'
 
@@ -49,7 +49,7 @@ net.exe stop $service | Out-Host; Check (-not (Blocked)) 'команда net sto
 Turn-On
 
 Step '6. Удаление при включённой защите и открытом окне'
-Start-Process $window; Start-Sleep 2
+Start-Process $window -ErrorAction SilentlyContinue; Start-Sleep 2
 Uninstall; Check-Gone
 Check ((Get-Content "$user\probe.txt") -eq 'user settings') 'личные настройки не тронуты'
 

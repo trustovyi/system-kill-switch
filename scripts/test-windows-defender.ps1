@@ -25,7 +25,11 @@ try { [IO.File]::WriteAllText($eicar, 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-ST
 Wait-For { try { [void][IO.File]::ReadAllText($eicar) } catch { }; (Found).Count -gt 0 } 90 'тестовый файл Защитник заметил'
 Remove-MpThreat -ErrorAction SilentlyContinue; Start-Sleep 5
 $known = @(Get-MpThreatDetection -ErrorAction SilentlyContinue).DetectionID
-function Found { @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.DetectionID -notin $known -and $_.ThreatID -ne 2147519003 }) + @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1007, 1015, 1116, 1117; StartTime = $script:since } -ErrorAction SilentlyContinue | Where-Object Message -notmatch 'EICAR') }
+function Found { @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.DetectionID -notin $known -and $_.ThreatID -ne 2147519003 -and "$($_.Resources) $($_.ProcessName)" -notmatch $own }) + @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1007, 1015, 1116, 1117; StartTime = $script:since } -ErrorAction SilentlyContinue | Where-Object Message -notmatch "EICAR|$own") }
+
+# Служебная программа самой машины GitHub лежит во временной папке ещё до установки. Считаем всё, кроме неё.
+$own = 'provjobd\.exe'
+Write-Host "  служебные файлы машины до установки: $(@(Get-ChildItem $env:TEMP -Filter 'provjobd*' -ErrorAction SilentlyContinue).Name -join ', ')"
 
 $dl = New-Item -ItemType Directory -Force "$env:USERPROFILE\Downloads"
 $file = "$dl\System-Kill-Switch-Setup.exe"; Copy-Item $Setup $file
@@ -42,4 +46,5 @@ Step 'Вернуть интернет'; & cmd.exe /c "`"$app\internet-back.cmd`"
 Step 'Включить и подождать'; Turn-On; Start-Sleep 60; Clean 'минута работы'
 Uninstall; Check-Gone
 $f = Found; if ($f.Count) { $f | Format-List * | Out-String | Write-Host; Write-Host 'RESULT DETECTED after uninstall'; throw 'Защитник сработал после удаления' }
+$n = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { "$($_.Resources)" -match $own }).Count; if ($n) { Write-Host "RESULT NOTE: срабатываний на служебную программу машины GitHub: $n" }
 Write-Host "RESULT CLEAN $((Get-CimInstance Win32_OperatingSystem).Caption)"
