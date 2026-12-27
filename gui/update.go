@@ -87,7 +87,7 @@ func (u *ui) showUpdate(s update.State, exe string) {
 	label := u.versionLine
 	current := u.session.Device().AppVersion
 	if update.Newer(s.Installed, current) && !u.busy && !u.requesting && !u.restarting {
-		if device().AppVersion != s.Installed {
+		if coreVersion(3*time.Second) != s.Installed {
 			return
 		}
 		// Relaunch in the original user session. The service never starts a GUI as root.

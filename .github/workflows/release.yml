@@ -175,6 +175,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "gui-windows-${{ matrix.label }}", path: dist/* }
 
+  # Установщик Windows: один файл для x64 и ARM64. ZIP остаются в релизе для автообновления.
+  windows-installer:
+    needs: [gui-windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with: { pattern: gui-windows-*, path: zips, merge-multiple: true }
+      - shell: pwsh
+        run: ./scripts/build-windows-installer.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v') -X64Zip zips/System-Kill-Switch-windows-x64.zip -Arm64Zip zips/System-Kill-Switch-windows-arm64.zip -OutDir dist
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-installer, path: dist/System-Kill-Switch-Setup.exe }
+
   # Окно + значок в трее: Linux
   gui-linux:
     needs: [verify-tag]
@@ -208,7 +223,7 @@ jobs:
         with: { name: gui-linux, path: dist/* }
 
   release:
-    needs: [cli, gui-macos, gui-windows, gui-linux]
+    needs: [cli, gui-macos, gui-windows, windows-installer, gui-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

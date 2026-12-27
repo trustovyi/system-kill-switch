@@ -234,11 +234,16 @@ func TestWindowsGenOnScriptRules(t *testing.T) {
 		"-Direction Outbound",
 		"-Action Block",
 		"-Group 'SystemKillSwitch'",
-		"-InterfaceAlias $phys",
+		"InterfaceType = 'Wired'",
+		"InterfaceType = 'Wireless'",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("в скрипте нет %q", want)
 		}
+	}
+	// A disabled adapter must not stop the protection, a computer without adapters neither.
+	if strings.Contains(script, "Не найдено") || strings.Contains(script, "LocalAddress") {
+		t.Error("лишнее условие для адаптеров")
 	}
 	if strings.Contains(script, "Remove-Item") || strings.Contains(script, "pwned") {
 		t.Error("посторонние строки из Plan попали в PowerShell-скрипт")
@@ -492,6 +497,41 @@ func TestCountryToggleKeepsExplicitExceptions(t *testing.T) {
 		}
 		if !addrInRanges(blocked, "198.51.100.1") || !strings.Contains(pf, "block return out quick all") || !strings.Contains(nft, "counter reject") {
 			t.Fatal("default block lost")
+		}
+	}
+}
+
+func TestWindowsTapAddress(t *testing.T) {
+	p := testWinPlan(t, false)
+	p.TapAddrs = []netip.Addr{netip.MustParseAddr("10.8.0.6")}
+	script := GenWinOn(p)
+	if !strings.Contains(script, "$net.LocalAddress = @('0.0.0.0-10.8.0.5','10.8.0.7-255.255.255.255')") {
+		t.Error("адрес TAP не вычтен")
+	}
+	if strings.Count(script, "LocalAddress") != 1 || !strings.Contains(script, "-Description 'tap:10.8.0.6'") {
+		t.Error("для IPv6 адреса TAP нет")
+	}
+	if winTapMoved("#mark tap:10.8.0.6\r\n#now tap:10.8.0.6\r\n") || !winTapMoved("#mark tap:10.8.0.6\n#now tap:\n") {
+		t.Error("смена адреса TAP")
+	}
+}
+
+func TestWindowsAdaptersCheck(t *testing.T) {
+	for text, want := range map[string]bool{
+		"#wired 12\r\n#wireless 12\r\n":          true,
+		"#wired 12\r\n#wireless 12\r\n#open\r\n": false,
+		"#wired 12\n#wireless 6\n":               false,
+		"#wired 0\n#wireless 0\n":                false, // rules of 1.0.4: by adapter name
+		"":                                       false,
+	} {
+		if verifyWinAdapters(text).OK != want {
+			t.Errorf("%q", text)
+		}
+	}
+	rs := parseWinRanges("10.0.0.0-10.0.0.9 10.0.0.20-10.0.0.29 10.0.0.0-10.0.0.9")
+	for p, want := range map[string]bool{"10.0.0.9/32": true, "10.0.0.10/32": false, "10.0.0.16/29": true, "10.0.0.30/32": false, "9.0.0.0/8": false} {
+		if len(rs) != 2 || hits(rs, netip.MustParsePrefix(p)) != want {
+			t.Errorf("%s", p)
 		}
 	}
 }

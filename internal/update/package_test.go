@@ -67,3 +67,11 @@ func TestSignedUpdate(t *testing.T) {
 		}
 	}
 }
+
+func TestTestBuildGivesWayToRelease(t *testing.T) {
+	for next, want := range map[string]bool{"1.0.4": false, "1.0.5": true, "1.0.6": true, "1.0.6-test": false, "": false} {
+		if Newer(next, "1.0.5-test") != want {
+			t.Errorf("%q", next)
+		}
+	}
+}

@@ -20,7 +20,7 @@ import (
 // Supplied by the release build. Never send the read grant to a URL from a cache file.
 var geoBase, geoRelayIP, geoRelayHost, geoPin, geoSpare string
 
-// Only a fresh, device-bound server proof can authorize removal of firewall rules.
+// A fresh, device-bound proof that the subscription ended. It never removes the rules.
 var errNoAccess = errors.New("subscription access ended")
 
 func refreshGeo(path, base string, keys geoip.Keys, client http.Client) error {

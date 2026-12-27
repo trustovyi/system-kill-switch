@@ -26,12 +26,15 @@ type Status struct {
 	SubUpdated  string        `json:"sub_updated"`
 	AllowLAN    bool          `json:"allow_lan"`
 	LastError   string        `json:"last_error"`
+	Reason      string        `json:"reason,omitempty"` // why the protection did not switch on, see failReason
+	ClosedVPN   string        `json:"closed_vpn,omitempty"`
 	Checks      []Check       `json:"checks,omitempty"`
 	Direct      []string      `json:"direct,omitempty"`
 	SendHWID    bool          `json:"send_hwid,omitempty"`
 	DirectNets  int           `json:"direct_nets,omitempty"`
 	Entries     []EntryStatus `json:"entries,omitempty"`
 	Updated     string        `json:"updated"`
+	CheckedAt   int64         `json:"checked_at,omitempty"` // when the real firewall rules were last read
 }
 
 func writeStatus(errMsg string) {
@@ -46,7 +49,9 @@ func writeStatus(errMsg string) {
 		SubUpdated:  cfg.SubUpdated,
 		AllowLAN:    cfg.AllowLAN,
 		LastError:   errMsg,
+		Reason:      failReason(errMsg),
 		Updated:     time.Now().Format("2006-01-02 15:04:05"),
+		CheckedAt:   time.Now().Unix(),
 	}
 	st.Entries = cfg.Entries
 	st.Direct = cfg.Direct
@@ -56,6 +61,7 @@ func writeStatus(errMsg string) {
 	st.DirectNets = len(direct)
 	if st.Active {
 		st.Checks = verifyRules(parsePrefixes(cfg.Applied), direct)
+		st.ClosedVPN = closedVPN
 	}
 	if u, err := url.Parse(cfg.Subscription); err == nil && cfg.Subscription != "" {
 		st.SubHost = u.Host
@@ -63,6 +69,16 @@ func writeStatus(errMsg string) {
 	if err := publishStatus(configDir(), st, time.Now().Unix(), boot.Start()); err != nil {
 		fmt.Fprintln(os.Stderr, "Не удалось записать состояние защиты:", err)
 	}
+}
+
+// lastError keeps the message of the last refresh while the rules alone are re-read.
+func lastError(dir string) string {
+	var st Status
+	data, err := os.ReadFile(filepath.Join(dir, "status.json"))
+	if err != nil || json.Unmarshal(data, &st) != nil {
+		return ""
+	}
+	return st.LastError
 }
 
 // The first geo import may already have created the parent with mode 0700.

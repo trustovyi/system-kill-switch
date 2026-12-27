@@ -137,27 +137,11 @@ func (u *ui) startWindowsMigrationFlows() {
 		}()
 		return
 	}
-	if isPortableWinApp(exe, prog) && u.running() {
+	u.fromArchive = func() bool { return startedFromArchive("windows", exe, prog) }
+	if u.archiveCopy() {
 		go func() {
 			time.Sleep(250 * time.Millisecond)
-			fyne.Do(func() {
-				if u.busy || !u.running() {
-					return
-				}
-				d := dialog.NewConfirm(
-					"Перенести System Kill Switch в Program Files?",
-					"Автообновление работает из папки Program Files.\nПеренести System Kill Switch и добавить ярлык в «Пуск»?\nПравила брандмауэра не изменятся, защита не прервётся.",
-					func(ok bool) {
-						if ok {
-							u.runCore("Переношу в Program Files…", "setup-updates")
-						}
-					},
-					u.win,
-				)
-				d.SetConfirmText("Перенести")
-				d.SetDismissText("Позже")
-				d.Show()
-			})
+			fyne.Do(u.offerInstaller)
 		}()
 	}
 }

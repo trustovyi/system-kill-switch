@@ -14,7 +14,7 @@ for(const line of readFileSync('SHA256SUMS.txt','utf8').trim().split('\n')){
  files[match[2]]=match[1]
 }
 for(const suffix of ['macos.dmg','macos.zip','windows-arm64.zip','windows-x64.zip','linux-x64.tar.gz',
- 'linux-amd64','linux-arm64','darwin-amd64','darwin-arm64','windows-arm64.exe','windows-x64.exe']){
+ 'linux-amd64','linux-arm64','darwin-amd64','darwin-arm64','windows-arm64.exe','windows-x64.exe','Setup.exe']){
  if(!files['System-Kill-Switch-'+suffix]) throw Error('missing '+suffix)
 }
 const raw=Buffer.from(JSON.stringify({version,files},null,2)+'\n')

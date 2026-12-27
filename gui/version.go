@@ -21,12 +21,15 @@ func (u *ui) versionLabel() fyne.CanvasObject {
 	l.Alignment = fyne.TextAlignCenter
 	l.SizeName = theme.SizeNameCaptionText
 	l.Importance = widget.MediumImportance
-	l.copyInfo = func() {
-		if dev.ID == "" || dev.AppVersion == "" {
-			return
-		}
-		u.app.Clipboard().SetContent(caption + "\nID компьютера: " + dev.ID)
-	}
+	l.copyInfo = u.copyVersion
 	l.ExtendBaseWidget(l)
 	return l
+}
+
+func (u *ui) copyVersion() {
+	dev := u.session.Device()
+	if dev.ID == "" || dev.AppVersion == "" {
+		return
+	}
+	u.app.Clipboard().SetContent("System Kill Switch " + dev.AppVersion + "\nID компьютера: " + dev.ID)
 }

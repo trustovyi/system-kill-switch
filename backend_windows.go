@@ -5,33 +5,47 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
 
-func ps(script string) error {
+func psOutput(script string) (string, error) {
 	f, err := os.CreateTemp("", "systemkillswitch-*.ps1")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.Remove(f.Name())
 	// BOM, чтобы Windows PowerShell 5.1 правильно прочитал кириллицу
 	f.Write([]byte{0xEF, 0xBB, 0xBF})
-	f.WriteString(script)
+	f.WriteString("[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" + script)
 	f.Close()
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f.Name())
-	out, err := cmd.CombinedOutput()
+	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f.Name()).CombinedOutput()
+	return string(out), err
+}
+
+func ps(script string) error {
+	out, err := psOutput(script)
 	if err != nil {
-		return fmt.Errorf("%v\n%s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("%v\n%s", err, strings.TrimSpace(out))
 	}
 	return nil
 }
 
-func backendOn(p Plan) error { return ps(GenWinOn(p)) }
-func backendOff() error      { return ps(GenWinOff()) }
-func backendActive() bool    { return ps(GenWinActive()) == nil }
+func backendOn(p Plan) error {
+	if out, err := psOutput(GenWinTap()); err == nil {
+		for _, f := range strings.Fields(out) {
+			if a, err := netip.ParseAddr(f); err == nil {
+				p.TapAddrs = append(p.TapAddrs, a)
+			}
+		}
+	}
+	return ps(GenWinOn(p))
+}
+func backendOff() error   { return ps(GenWinOff()) }
+func backendActive() bool { return ps(GenWinActive()) == nil }
 
 func isAdmin() bool {
 	return exec.Command("net", "session").Run() == nil
@@ -66,25 +80,13 @@ func pause() {
 }
 
 func backendRules() (string, error) {
-	f, err := os.CreateTemp("", "systemkillswitch-*.ps1")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(f.Name())
-	f.Write([]byte{0xEF, 0xBB, 0xBF})
-	f.WriteString(fmt.Sprintf(`$r = Get-NetFirewallRule -Group '%s' -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' }
-if (-not $r) { exit 1 }
-$off = Get-NetFirewallProfile | Where-Object { -not $_.Enabled }
-if ($off) { Write-Output 'FIREWALL_OFF'; exit 2 }
-$r | Get-NetFirewallAddressFilter | ForEach-Object { $_.RemoteAddress }
-`, winGroup))
-	f.Close()
-	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f.Name()).CombinedOutput()
-	if strings.Contains(string(out), "FIREWALL_OFF") {
+	out, err := psOutput(GenWinRules())
+	if strings.Contains(out, "FIREWALL_OFF") {
 		return "", fmt.Errorf("Брандмауэр Windows выключен — правила не действуют")
 	}
 	if err != nil {
 		return "", fmt.Errorf("правил System Kill Switch в брандмауэре нет")
 	}
-	return string(out), nil
+	tunnelMoved, closedVPN = winTapMoved(out), winMark(out, "#closed ")
+	return out, nil
 }

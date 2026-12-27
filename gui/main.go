@@ -75,11 +75,28 @@ type Status struct {
 	SubHost     string        `json:"sub_host"`
 	AllowLAN    bool          `json:"allow_lan"`
 	LastError   string        `json:"last_error"`
+	Reason      string        `json:"reason"`
+	ClosedVPN   string        `json:"closed_vpn"`
 	Updated     string        `json:"updated"`
 	Checks      []Check       `json:"checks"`
 	Entries     []EntryStatus `json:"entries"`
 	Direct      []string      `json:"direct"`
+	CheckedAt   int64         `json:"checked_at"`
 }
+
+// The service reads the firewall every minute, on Linux every 30 minutes.
+func statusLimit(goos string) time.Duration {
+	if goos == "linux" {
+		return 35 * time.Minute
+	}
+	return 5 * time.Minute
+}
+
+// working: the rules are in the firewall and passed every check. The saved button state is not proof.
+func (s Status) working() bool { return !s.unreadable && s.Active && s.checksOK() }
+
+// broken: protection was switched on, or some of its rules remain, but it does not protect.
+func (s Status) broken() bool { return !s.unreadable && (s.Enabled || s.Active) && !s.working() }
 
 func (s Status) checksOK() bool {
 	for _, c := range s.Checks {
@@ -90,8 +107,8 @@ func (s Status) checksOK() bool {
 	return true
 }
 
-var safeCheckName = regexp.MustCompile(`^(Правила загружены в файрвол|Блокировка трафика мимо VPN|Разрешённые IP на месте \([0-9]+\)|Страны напрямую \([0-9]+ сетей\))$`)
-var safeDetail = regexp.MustCompile(`^(правил System Kill Switch в файрволе нет|нет блокирующих диапазонов|Отсутствуют разрешения для [0-9]+ адресов|в таблице pf [0-9]+ сетей из [0-9]+|нет правила для сетей стран)$`)
+var safeCheckName = regexp.MustCompile(`^(Правила загружены в файрвол|Блокировка трафика мимо VPN|Закрыты все сетевые адаптеры|Разрешённые IP на месте \([0-9]+\)|Страны напрямую \([0-9]+ сетей\))$`)
+var safeDetail = regexp.MustCompile(`^(правил System Kill Switch в файрволе нет|нет блокирующих диапазонов|защита закрывает не все сетевые адаптеры|Отсутствуют разрешения для [0-9]+ адресов|в таблице pf [0-9]+ сетей из [0-9]+|нет правила для сетей стран)$`)
 
 func (s Status) checkError(endpointIPs []string) string {
 	var details []string
@@ -150,6 +167,10 @@ func readStatusFile(path string, bootTime int64) Status {
 	if err != nil || json.Unmarshal(data, &st) != nil || st.Updated == "" || (st.Active && st.ActiveSince > 0 && st.ActiveSince < bootTime) {
 		return Status{unreadable: true}
 	}
+	// An old answer proves nothing about the rules now. Cores before 1.0.5 do not report the time.
+	if st.CheckedAt > 0 && time.Since(time.Unix(st.CheckedAt, 0)) > statusLimit(runtime.GOOS) {
+		return Status{unreadable: true}
+	}
 	return st
 }
 
@@ -173,7 +194,7 @@ func (u *ui) runClock(stop <-chan struct{}) {
 }
 
 func (u *ui) updateElapsed() {
-	if !u.st.Active || u.st.ActiveSince <= 0 || u.st.unreadable {
+	if !u.st.working() || u.st.ActiveSince <= 0 {
 		u.elapsed.Hide()
 		return
 	}
@@ -182,6 +203,12 @@ func (u *ui) updateElapsed() {
 		u.elapsed.SetText(text)
 	}
 	u.elapsed.Show()
+}
+
+// coreFound: false when started from inside an archive, or an antivirus took the second file away. The window alone can't protect.
+func coreFound() bool {
+	info, err := os.Stat(corePath())
+	return err == nil && info.Mode().IsRegular()
 }
 
 // corePath — ядро лежит рядом с окном (в .app — в Contents/MacOS).
@@ -250,10 +277,17 @@ type ui struct {
 	session *license.Session
 	status  func() Status
 	core    func(string, ...string) (string, error)
-	st      Status
+	hasCore func() bool // nil in tests that don't look at the second file
+	// readVersion is nil in tests that give the version at once.
+	readVersion func() string
+	coreSilent  bool // three attempts without an answer
+	// fromArchive: started outside Program Files on Windows, nil elsewhere.
+	fromArchive func() bool
+	st          Status
 
 	requesting, busy                     bool
 	coreMessage, licenseError, coreError string
+	notOn                                bool // the last "switch on" did not end with working rules
 
 	check             *widget.Label
 	action            *container.ThemeOverride
@@ -283,19 +317,57 @@ type ui struct {
 }
 
 func device() license.Device {
-	read := func(flag string) string {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, corePath(), flag)
-		hideConsole(cmd)
-		data, err := cmd.Output()
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(data))
-	}
 	name, _ := os.Hostname()
-	return license.Device{ID: identity.ID(), Name: name, OS: runtime.GOOS, AppVersion: read("--version")}
+	return license.Device{ID: identity.ID(), Name: name, OS: runtime.GOOS}
+}
+
+// coreVersion asks the program file for its version. The first start is slow while an antivirus checks the file.
+func coreVersion(limit time.Duration) string {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, corePath(), "--version")
+	hideConsole(cmd)
+	cmd.WaitDelay = time.Second
+	data, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+const (
+	startingText = "Программа запускается…"
+	silentText   = "Файл программы не отвечает.\nПроверьте, не держит ли его антивирус"
+)
+
+// starting: the version is not known yet. Without it the server refuses the key.
+func (u *ui) starting() bool {
+	return u.readVersion != nil && !u.noCore() && u.session.Device().AppVersion == ""
+}
+
+// waitVersion asks until the file answers, then runs what needs the version.
+func (u *ui) waitVersion(stop <-chan struct{}, pause time.Duration, ready func()) {
+	for try := 1; ; try++ {
+		if v := u.readVersion(); v != "" {
+			fyne.Do(func() {
+				u.session.SetAppVersion(v)
+				u.coreSilent = false
+				u.versionLine.copyInfo = u.copyVersion
+				u.versionLine.SetText("System Kill Switch " + v)
+				u.render()
+				ready()
+			})
+			return
+		}
+		if try == 3 {
+			fyne.Do(func() { u.coreSilent = true; u.render() })
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(pause):
+		}
+	}
 }
 
 func main() {
@@ -307,16 +379,20 @@ func main() {
 	app.SetMetadata(fyne.AppMetadata{ID: "io.github.systemkillswitch", Name: "System Kill Switch", Icon: appIcon})
 	a := app.New()
 	u := newUI(a, license.ConfiguredClient(device()), license.UserStore(), readStatus, runElevated)
+	u.hasCore = coreFound
+	u.readVersion = func() string { return coreVersion(20 * time.Second) }
 	u.setupTray()
 	stop := make(chan struct{})
-	if runtime.GOOS == "linux" {
-		go u.checkUpdate()
-	} else {
+	defer close(stop)
+	go u.waitVersion(stop, 3*time.Second, func() {
+		if runtime.GOOS == "linux" {
+			go u.checkUpdate()
+			return
+		}
 		exe, _ := os.Executable()
 		go retireLegacyParent(exe, u.session.Device().AppVersion)
 		go u.watchUpdates(stop, exe)
-	}
-	defer close(stop)
+	})
 	go u.runClock(stop)
 	u.render()
 
@@ -479,6 +555,16 @@ func (u *ui) build() {
 
 func (u *ui) licenseStatus() string { return u.session.View().Account.Status }
 
+const (
+	brokenTitle = "Защита не работает"
+	notOnTitle  = "Защита не включилась"
+)
+
+// canRepair: the button puts the rules back instead of switching off what is not working.
+func (u *ui) canRepair() bool { return u.st.broken() && u.licenseStatus() == license.Active }
+
+func (u *ui) noCore() bool { return u.hasCore != nil && !u.hasCore() }
+
 func (u *ui) running() bool { return u.st.Enabled || u.st.Active }
 
 func (u *ui) render() {
@@ -487,15 +573,26 @@ func (u *ui) render() {
 	status, running := account.Status, u.running()
 	licensed := status != ""
 	u.shield.Resource = shieldOff
+	broken := u.st.broken()
+	u.title.Importance = widget.MediumImportance
+	u.title.SizeName = theme.SizeNameSubHeadingText
 	u.title.SetText("Защита выключена")
-	if running {
+	if u.st.working() {
 		u.shield.Resource = shieldOn
 		u.title.SetText("Защита включена")
 	}
 	if u.st.unreadable {
 		u.title.SetText("Статус недоступен")
-	} else if running && !u.st.Active {
-		u.title.SetText("Защита не активна")
+	} else if broken {
+		u.title.Importance = widget.DangerImportance
+		u.title.SizeName = theme.SizeNameHeadingText
+		u.title.SetText(brokenTitle)
+	}
+	failed := u.notOn && !u.busy && !u.st.working()
+	if failed {
+		u.title.Importance = widget.DangerImportance
+		u.title.SizeName = theme.SizeNameHeadingText
+		u.title.SetText(notOnTitle)
 	}
 	u.updateElapsed()
 	u.subtitle.Show()
@@ -504,15 +601,17 @@ func (u *ui) render() {
 	switch {
 	case u.busy:
 		u.subtitle.SetText(u.coreMessage)
-	case u.st.unreadable:
+	case u.st.unreadable && !failed:
 		u.subtitle.SetText("Нужна проверка состояния защиты")
+	case broken || failed:
+		u.subtitle.SetText("Интернет может идти мимо VPN")
 	case !licensed && running:
 		u.subtitle.SetText("Защита включена · можно выключить")
 	case !licensed:
 		u.subtitle.SetText("Активация по ключу из Mini App")
 	case !running:
 		u.subtitle.SetText("Интернет работает и без VPN")
-	case u.st.Active && u.st.checksOK():
+	case u.st.working():
 		u.check.Importance = widget.SuccessImportance
 		u.check.SetText("правила проверены ✓")
 		u.check.Show()
@@ -522,14 +621,8 @@ func (u *ui) render() {
 		u.subtitle.SetText(wrapSubtitle(verifiedProtectionText(u.st.Direct), func(line string) bool {
 			return fyne.MeasureText(line, 13, u.subtitle.TextStyle).Width <= width
 		}))
-	default:
-		u.subtitle.Hide()
-		u.check.Importance = widget.WarningImportance
-		u.check.SetText("Правила применились не полностью")
-		u.check.Show()
-		u.headerLayout.Layout = layout.NewCustomPaddedLayout(4, 7, 0, 0)
 	}
-	if !licensed {
+	if !licensed && !broken && !failed {
 		u.title.SetText("System Kill Switch")
 	}
 
@@ -561,8 +654,15 @@ func (u *ui) render() {
 			u.advanced.win.Close()
 		}
 	}
-	enabled(u.activate, !u.requesting)
-	enabled(u.key, !u.requesting)
+	noCore := u.noCore()
+	starting := u.starting()
+	enabled(u.activate, !u.requesting && !noCore && !starting)
+	if starting {
+		u.activate.SetText(startingText)
+	} else {
+		u.activate.SetText("Активировать")
+	}
+	enabled(u.key, !u.requesting && !noCore)
 	visible(u.action, licensed || running || u.st.unreadable)
 	u.toggle.SetText("Включить")
 	u.toggle.Importance = widget.HighImportance
@@ -570,11 +670,15 @@ func (u *ui) render() {
 		u.toggle.SetText("Выключить")
 		u.toggle.Importance = widget.DangerImportance
 	}
+	if u.canRepair() {
+		u.toggle.SetText("Включить снова")
+		u.toggle.Importance = widget.HighImportance
+	}
 	if u.st.unreadable {
 		u.toggle.SetText("Проверить статус")
 	}
 	missingGeo := status == license.Active && len(view.Settings.Direct) > 0 && view.GeoVersion == ""
-	canToggle := !u.busy && (u.st.unreadable || running || (status == license.Active && !missingGeo))
+	canToggle := !u.busy && !noCore && (u.st.unreadable || running || (status == license.Active && !missingGeo))
 	enabled(u.toggle, canToggle)
 	visible(u.applySettings, len(pendingArgs(view, u.st, u.session.CanRefresh())) != 0)
 	enabled(u.applySettings, !u.busy && !u.requesting)
@@ -591,18 +695,25 @@ func (u *ui) render() {
 		errText = strings.TrimSpace(errText + "\n" + checkError)
 	} else if u.coreError != "" {
 		errText = strings.TrimSpace(errText + "\n" + u.coreError)
-	} else if u.st.LastError != "" && !u.st.Active && licensed && status == license.Active && !u.busy {
-		errText = strings.TrimSpace(errText + "\nЯдро сообщило об ошибке")
+	} else if u.st.LastError != "" && !u.st.Active && u.st.Enabled && licensed && status == license.Active && !u.busy {
+		errText = strings.TrimSpace(errText + "\n" + reasonText(u.st.Reason))
+	} else if u.st.working() && u.st.ClosedVPN != "" {
+		errText = strings.TrimSpace(errText + "\n" + closedVPNText(u.st.ClosedVPN))
 	}
 	switch u.licenseError {
-	case license.ErrInactive.Error():
+	case license.ErrInactive.Error(), "VPN на паузе. Включите его в боте.":
 		errText = strings.Replace(errText, ". ", ".\n", 1)
 	case license.ErrKeyNotFound.Error(), license.ErrLimit.Error(), license.ErrRevoked.Error():
 		errText = strings.Replace(errText, " — ", " —\n", 1)
 	}
+	if noCore {
+		errText = missingCoreText(runtime.GOOS)
+	} else if starting && u.coreSilent {
+		errText = silentText
+	}
 	u.errLabel.SetText(errText)
 	visible(u.errLabel, errText != "")
-	visible(u.closeHint, u.st.Active)
+	visible(u.closeHint, u.st.working())
 	if u.busy || (u.requesting && !licensed) {
 		if !u.progress.Visible() {
 			u.progress.Show()
@@ -617,13 +728,16 @@ func (u *ui) render() {
 	u.toggle.Refresh()
 	if u.desk != nil {
 		icon, text := trayOff, "⚪ Защита выключена"
-		if running {
+		if u.st.working() {
 			icon, text = trayOn, "✅ Защита включена"
 		}
 		if u.st.unreadable {
 			text = "Статус недоступен"
-		} else if running && !u.st.Active {
-			icon, text = trayOff, "Защита не активна"
+		}
+		if failed {
+			icon, text = trayOff, "⚠️ "+notOnTitle
+		} else if broken {
+			icon, text = trayOff, "⚠️ "+brokenTitle
 		}
 		label := u.toggle.Text
 		if u.trayState.Label != text || u.trayTog.Label != label || u.trayTog.Disabled == canToggle {
@@ -671,7 +785,7 @@ func enabled(obj disableable, allow bool) {
 }
 
 func (u *ui) activateKey() {
-	if u.requesting || u.licenseStatus() != "" {
+	if u.requesting || u.noCore() || u.starting() || u.licenseStatus() != "" {
 		return
 	}
 	input := u.key.Text
