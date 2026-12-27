@@ -477,10 +477,10 @@ func closedVPNText(name string) string {
 // reasonText is what a person can do about it. The codes come from the core, see failReason there.
 func reasonText(code string) string {
 	switch code {
-	case "firewall_off":
-		return "Брандмауэр Windows выключен.\nВключите его и попробуйте снова"
+	case "service_off":
+		return "Служба System Kill Switch не работает.\nЗапустите установщик ещё раз"
 	case "firewall_service":
-		return "Служба брандмауэра Windows не работает.\nПерезагрузите компьютер и попробуйте снова"
+		return "Служба фильтрации Windows не работает.\nПерезагрузите компьютер и попробуйте снова"
 	case "no_rights":
 		return "Не хватило прав администратора"
 	case "policy":
@@ -495,8 +495,6 @@ func reasonText(code string) string {
 		return "Нет списка российских сетей.\nПодключитесь к интернету и попробуйте снова"
 	case "no_servers":
 		return "Не удалось узнать адреса серверов VPN.\nПодключитесь к интернету и попробуйте снова"
-	case "no_powershell":
-		return "Windows не запустила PowerShell.\nПроверьте, не запрещает ли его антивирус"
 	}
 	return "Система не приняла правила.\nПопробуйте ещё раз или напишите в поддержку"
 }

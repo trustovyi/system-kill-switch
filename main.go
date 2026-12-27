@@ -21,7 +21,7 @@ import (
 	"github.com/trustovyi/system-kill-switch/internal/boot"
 )
 
-var version = "1.0.5"
+var version = "1.0.6"
 
 func usage() {
 	fmt.Print(`System Kill Switch (` + version + `) — интернет только через VPN
@@ -109,8 +109,17 @@ func main() {
 		}
 		ensureAdmin(args)
 		exitOn(installScheduler())
+	case "service":
+		exitOn(runService())
+	case "bridge":
+		if !isAdmin() || len(rest) != 1 {
+			exitOn(fmt.Errorf("administrator required"))
+			return
+		}
+		exitOn(bridge(rest[0]))
 	case "scheduled":
-		if !isAdmin() {
+		// Windows: a task of an older version may still call this, the service does the work now.
+		if !isAdmin() || !inService {
 			exitOn(fmt.Errorf("administrator required"))
 			return
 		}
@@ -148,7 +157,7 @@ func main() {
 		case "darwin", "mac", "macos":
 			fmt.Print(GenPf(p))
 		case "windows":
-			fmt.Print(GenWinOn(p))
+			fmt.Print(GenWin(p))
 		default:
 			exitOn(fmt.Errorf("неизвестная ОС: %s", target))
 		}
@@ -311,6 +320,9 @@ func applyProtection(p Plan) error {
 }
 
 func turnOn(cfg Config) error {
+	if done, err := viaService("on", cfg); done {
+		return err
+	}
 	if cfg.Subscription != "" {
 		if err := refreshSubscription(&cfg); err != nil {
 			if len(cfg.SubServers) == 0 {
@@ -374,6 +386,9 @@ func turnOn(cfg Config) error {
 }
 
 func turnOff() error {
+	if done, err := viaService("off", Config{}); done {
+		return err
+	}
 	// The decision is saved first: a refresh running right now sees it and does not bring the rules back.
 	cfg := loadConfigFn()
 	was := cfg.Enabled
@@ -400,6 +415,9 @@ func turnOff() error {
 
 // refresh вызывается планировщиком: при загрузке ОС и каждые 30 минут.
 func refresh() error {
+	if done, err := viaService("refresh", Config{}); done {
+		return err
+	}
 	return refreshExisting(loadConfig(), geoFile(), backendActive, refreshReady)
 }
 
@@ -533,7 +551,7 @@ func printStatus(cfg Config) {
 		fmt.Println("URL подписки для CLI: не задан (не относится к лицензии System Kill Switch)")
 	}
 	if backendActive() {
-		for _, c := range verifyRules(parsePrefixes(cfg.Applied), mustDirect(cfg.Direct)) {
+		for _, c := range currentChecks(cfg) {
 			mark := "✅"
 			if !c.OK {
 				mark = "❌"

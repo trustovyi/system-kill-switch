@@ -23,7 +23,7 @@ func (u *ui) checkUpdate() {
 	if name == "" {
 		return
 	}
-	const url = update.Base + "/latest/download/manifest.json"
+	url := update.Manifest(update.Base, runtime.GOOS)
 	var raw, sig bytes.Buffer
 	if update.Fetch(url, &raw, 65536, 10*time.Second) != nil ||
 		update.Fetch(url+".sig", &sig, ed25519.SignatureSize, 10*time.Second) != nil {

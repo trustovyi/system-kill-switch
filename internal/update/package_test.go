@@ -18,7 +18,7 @@ func TestUpdateVersion(t *testing.T) {
 	if !Newer("0.8.10", "0.8.5") || Newer("1.0.0", "test") {
 		t.Fatal("version comparison")
 	}
-	if PackageName("windows", "amd64") != "System-Kill-Switch-windows-x64.zip" || PackageName("windows", "arm64") != "System-Kill-Switch-windows-arm64.zip" || PackageName("linux", "arm64") != "" || PackageName("darwin", "amd64") != "System-Kill-Switch-macos.dmg" {
+	if PackageName("windows", "amd64") != "System-Kill-Switch-Setup.exe" || PackageName("windows", "arm64") != "System-Kill-Switch-Setup.exe" || Manifest("x", "windows") != "x/download/windows/manifest.json" || Manifest("x", "darwin") != "x/latest/download/manifest.json" || PackageName("linux", "arm64") != "" || PackageName("darwin", "amd64") != "System-Kill-Switch-macos.dmg" {
 		t.Fatal("platform selection")
 	}
 }

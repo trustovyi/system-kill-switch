@@ -1,1 +1,2 @@
 installer/setup.iss -text
+installer/internet-back.cmd -text

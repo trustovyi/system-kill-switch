@@ -3,11 +3,9 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/windows"
 )
@@ -50,20 +48,22 @@ func cleanupLegacyVpnlock() {
 }
 
 func cleanupLegacyWindowsPaths(task, group, progDir, dataDir, lnkPath string) {
-	if task != "" {
-		_ = exec.Command("schtasks", "/Delete", "/F", "/TN", task).Run()
+	// Nothing is started when there is nothing of vpnlock on the computer.
+	if dir, err := windows.GetSystemDirectory(); err == nil && task != "" {
+		if _, err := os.Lstat(filepath.Join(dir, "Tasks", task)); err == nil {
+			_ = exec.Command(systemTool("schtasks.exe"), "/Delete", "/F", "/TN", task).Run()
+		}
 	}
 	if group != "" {
-		q := "'" + strings.ReplaceAll(group, "'", "''") + "'"
-		_ = ps("Get-NetFirewallRule -Group " + q + " -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue")
+		_ = dropOldRules(group)
 	}
 	if lnkPath != "" {
 		_ = os.Remove(lnkPath)
 	}
 	if progDir != "" {
-		legacyGui := filepath.Join(progDir, "vpnlock-app.exe")
-		q := "'" + strings.ReplaceAll(legacyGui, "'", "''") + "'"
-		_ = ps(fmt.Sprintf("Get-CimInstance Win32_Process -Filter \"Name='vpnlock-app.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -ieq %s } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }", q))
+		if isRegularFile(filepath.Join(progDir, "vpnlock-app.exe")) {
+			_ = exec.Command(systemTool("taskkill.exe"), "/F", "/IM", "vpnlock-app.exe").Run()
+		}
 		removeDirOrSchedule(progDir)
 	}
 	if dataDir != "" {

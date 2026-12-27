@@ -1,190 +1,88 @@
-﻿# Настоящая установка, обновление и удаление на отдельном компьютере CI. На своём компьютере не запускать:
-# сценарий ставит и удаляет программу и меняет брандмауэр. Закрывает только 192.0.2.0/24 (адреса для примеров).
-param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$OldZip, [Parameter(Mandatory)][string]$OldVersion,
-      [Parameter(Mandatory)][string]$NewVersion, [Parameter(Mandatory)][string]$NextZip, [Parameter(Mandatory)][string]$NextVersion,
-      [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch)
-$ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'CI only' }
-$app = "$env:ProgramFiles\System Kill Switch"
-$core = "$app\systemkillswitch.exe"
-$data = "$env:ProgramData\System Kill Switch"
+﻿# Настоящая установка, обновление и удаление на отдельном компьютере CI. На своём компьютере не запускать.
+param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$NextSetup,
+      [Parameter(Mandatory)][string]$NextVersion, [Parameter(Mandatory)][string]$OldZip, [Parameter(Mandatory)][string]$OldVersion)
+. $PSScriptRoot/windows-common.ps1
 $user = "$env:AppData\system-kill-switch"
-$entry = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SystemKillSwitch_is1'
-$rulesKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
-$task = 'System Kill Switch Refresh'
-$cleanup = 'System Kill Switch Cleanup'
-$startLnk = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\System Kill Switch.lnk"
-$deskLnk = "$env:PUBLIC\Desktop\System Kill Switch.lnk"
-$logs = New-Item -ItemType Directory -Force (Join-Path $PWD 'installer-logs')
-$script:run = 0
-
-function Check([bool]$ok, [string]$what) { if ($ok) { Write-Host "  ok: $what" } else { throw "FAILED: $what" } }
-function Step([string]$name) { Write-Host "`n== $name ($(Get-Date -Format HH:mm:ss))" }
-function Wait-For([scriptblock]$cond, [int]$seconds, [string]$what) {
-  $end = (Get-Date).AddSeconds($seconds)
-  while (-not (& $cond)) { if ((Get-Date) -gt $end) { throw "TIMEOUT: $what" }; Start-Sleep -Milliseconds 500 }
-  Write-Host "  ok: $what"
-}
-function Rules { @(Get-NetFirewallRule -Group 'SystemKillSwitch', 'VPNLock' -ErrorAction SilentlyContinue).Count }
-function HasTask([string]$name) { $null -ne (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) }
-# Заблокированное брандмауэром соединение отклоняется сразу с AccessDenied, без правил оно просто не отвечает.
-function Blocked {
-  $s = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
-  try { $s.Blocking = $false; try { $s.Connect('192.0.2.1', 443) } catch [Net.Sockets.SocketException] { if ($_.Exception.SocketErrorCode -eq 'AccessDenied') { return $true } }
-    $e = [Collections.ArrayList]@($s); [Net.Sockets.Socket]::Select($null, $null, $e, 2000000)
-    return ($e.Count -gt 0) -and ([int]$s.GetSocketOption('Socket', 'Error') -eq 10013)
-  } finally { $s.Dispose() }
-}
-function Online { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 'https://github.com/robots.txt').StatusCode -eq 200 }
-function Install([string[]]$extra = @()) {
-  $script:run++
-  $p = Start-Process $Setup -Wait -PassThru -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$logs\setup-$script:run.log`"") + $extra)
-  Check ($p.ExitCode -eq 0) "тихая установка, код $($p.ExitCode)"
-}
-function Uninstaller { ((Get-ItemProperty $entry).UninstallString -split '"')[1] }
-function Uninstall {
-  $script:run++
-  Start-Process (Uninstaller) -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$logs\uninstall-$script:run.log`""
-  Wait-For { -not (Test-Path $entry) -and -not (Get-Process -Name '_unins*', '_iu*' -ErrorAction SilentlyContinue) } 90 'запись в «Приложениях» исчезла'
-}
-function Check-Service([string]$version) {
-  $t = Get-ScheduledTask -TaskName $task
-  Check ($t.State -ne 'Disabled' -and $t.Principal.UserId -match 'SYSTEM|S-1-5-18') 'служба включена, работает от SYSTEM'
-  Check ($t.Actions[0].Execute.Trim('"') -eq $core -and $t.Actions[0].Arguments -eq 'scheduled') 'служба запускает файл из Program Files'
-  Check (-not $t.Settings.DisallowStartIfOnBatteries -and -not $t.Settings.StopIfGoingOnBatteries) 'служба работает и от батареи'
-  $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-  Wait-For { try { $s = Get-Content "$data\status.json" -Raw | ConvertFrom-Json; $s.version -eq $version -and $s.checked_at -ge $since } catch { $false } } 100 "служба сама запустилась и записала состояние, версия $version"
-  Wait-For { (Get-ScheduledTaskInfo -TaskName $task).LastTaskResult -eq 0 } 60 'служба завершилась без ошибки'
-}
-function Check-Installed([string]$version) {
-  Check ((& $core --version) -eq $version) "установлена версия $version"
-  $pe = [IO.File]::ReadAllBytes($core); $m = [BitConverter]::ToUInt16($pe, [BitConverter]::ToInt32($pe, 0x3C) + 4)
-  Check ($m -eq $(if ($Arch -eq 'arm64') { 0xAA64 } else { 0x8664 })) "файлы для $Arch"
-  Check (Test-Path "$app\systemkillswitch-app.exe") 'окно на месте'
-  Check ((Get-ItemProperty $entry).DisplayVersion -eq $version) "в «Приложениях» версия $version"
-  $ws = New-Object -ComObject WScript.Shell
-  foreach ($l in $startLnk, $deskLnk) { Check ((Test-Path $l) -and $ws.CreateShortcut($l).TargetPath -eq "$app\systemkillswitch-app.exe") "ярлык $(Split-Path (Split-Path $l) -Leaf)" }
-  Check (@(Get-ScheduledTask | Where-Object TaskName -match 'System Kill Switch|VPNLock').Count -eq 1) 'служба одна'
-}
-function Check-Gone {
-  Check ((Rules) -eq 0) 'правил брандмауэра не осталось'
-  Check (@((Get-Item $rulesKey).GetValueNames() | Where-Object { (Get-ItemPropertyValue $rulesKey $_) -match 'EmbedCtxt=(SystemKillSwitch|VPNLock)\|' }).Count -eq 0) 'в реестре брандмауэра правил нет'
-  Check (-not (HasTask $task)) 'службы нет'
-  Check (-not (HasTask $cleanup)) 'страховочного задания нет'
-  Check (-not (Get-Process -Name 'systemkillswitch*' -ErrorAction SilentlyContinue)) 'процессов нет'
-  foreach ($p in $app, $data, $startLnk, $deskLnk) { Check (-not (Test-Path $p)) "удалено: $p" }
-  Check (-not (Blocked)) 'адрес, закрытый защитой, больше не блокируется'
-  Check (Online) 'интернет работает'
-}
-function Turn-On([string]$exe) {
-  & $exe on --server $allow | Out-Host
-  Check ($LASTEXITCODE -eq 0) 'защита включена настоящими правилами'
-  Check ((Rules) -gt 0 -and (Blocked)) "правил $(Rules), закрытый адрес блокируется"
-  Check (Online) 'разрешённые адреса открываются'
-}
-# Следит, что в реестре брандмауэра ни на миг не стало ноль наших правил.
-function Start-Watch {
-  $stop = Join-Path $logs 'stop'; Remove-Item $stop -ErrorAction SilentlyContinue
-  $job = Start-Job -ArgumentList $rulesKey, $stop {
-    param($key, $stop) $min = 999; $n = 0
-    while (-not (Test-Path $stop)) {
-      $k = Get-Item $key; $c = 0
-      foreach ($v in $k.GetValueNames()) { if ("$($k.GetValue($v))".Contains('|EmbedCtxt=SystemKillSwitch|')) { $c++ } }
-      if ($c -lt $min) { $min = $c }; $n++; Start-Sleep -Milliseconds 20
-    }
-    "$min $n"
-  }
-  while ($job.State -eq 'NotStarted') { Start-Sleep -Milliseconds 100 }
-  Start-Sleep 2
-  $job
-}
-function Stop-Watch($job) {
-  New-Item (Join-Path $logs 'stop') -Force | Out-Null
-  $min, $n = (Receive-Job $job -Wait -AutoRemoveJob) -split ' '
-  Check ([int]$n -gt 10 -and [int]$min -gt 0) "защита не прерывалась: замеров $n, меньше $min правил не было"
-}
-
-# Всё, кроме 192.0.2.0/24: иначе защита отрежет сам компьютер CI.
-$target = 0xC0000200L; $list = @()
-for ($bits = 1; $bits -le 24; $bits++) { $size = 1L -shl (32 - $bits); $net = ($target -bxor $size); $net -= $net % $size
-  $list += (@(24, 16, 8, 0 | ForEach-Object { ($net -shr $_) -band 255 }) -join '.') + "/$bits" }
-$allow = $list -join ','
-New-Item -ItemType Directory -Force $user | Out-Null
-Set-Content "$user\probe.txt" 'user settings'
+New-Item -ItemType Directory -Force $user | Out-Null; Set-Content "$user\probe.txt" 'user settings'
 
 Step '1. Чистая установка'
-Install
-Check-Installed $NewVersion
-Check-Service $NewVersion
-Check ((Rules) -eq 0) 'сама установка защиту не включает'
-Turn-On $core
+Install $Setup; Check-Installed $Version
+$ws = New-Object -ComObject WScript.Shell
+foreach ($l in $startLnk, $deskLnk) { Check ((Test-Path $l) -and $ws.CreateShortcut($l).TargetPath -eq $window) "ярлык $(Split-Path (Split-Path $l) -Leaf)" }
+Check (Test-Path $backLnk) 'ярлык «Вернуть интернет»'
+Check (-not (Blocked)) 'сама установка защиту не включает'
+Turn-On; Turn-Off; Turn-On
+Check ((OldRules) -eq 0) 'в брандмауэре Windows правил программы нет'
 
-Step '2. Обновление установленной версии при включённой защите'
+Step '2. Обновление при включённой защите и открытом окне'
+Add-Graphics; Start-Process $window; Start-Sleep 6; Shot 'window-on'; $old = (Get-Process 'systemkillswitch-app').Id
+$created = (Get-Item "HKLM:\SYSTEM\CurrentControlSet\Services\$service").GetValue('ImagePath')
 $w = Start-Watch
-$env:SKS_INSTALLED_UPDATE = $NextZip; $env:SKS_NEXT_VERSION = $NextVersion; $env:CGO_ENABLED = '0'
-go test -v -count=1 -run '^TestInstalledUpdate$' . | Out-Host
-Check ($LASTEXITCODE -eq 0) 'обновление прошло'
-Check-Installed $NextVersion
-Check-Service $NextVersion
+Update $NextSetup $NextVersion
 Stop-Watch $w
-Step '2б. Старый установщик не откатывает обновлённую версию'
-Install
 Check-Installed $NextVersion
+Check ((Get-Item "HKLM:\SYSTEM\CurrentControlSet\Services\$service").GetValue('ImagePath') -eq $created) 'служба осталась та же'
+if ($canShow) { Wait-For { $p = Get-Process 'systemkillswitch-app' -ErrorAction SilentlyContinue; $p -and $p.Id -notcontains $old } 40 'окно само открылось заново'; Start-Sleep 5; Shot 'window-updated' }
+Step '2б. Старый установщик не откатывает новую версию'
+Install $Setup; Check ((& $core --version) -eq $NextVersion) 'версия прежняя'; Check (Blocked) 'защита работает'
 
-Step '3. Удаление при включённой защите и открытом окне'
-Start-Process "$app\systemkillswitch-app.exe"; Start-Sleep 2
-Uninstall
-Check-Gone
+Step '3. Процесс службы убит: защита возвращается сама'
+Stop-Process -Name systemkillswitch -Force; Wait-For { (Running) -and (Blocked) } 15 'защита вернулась'
+
+Step '4. Антивирус убил и удалил программу при включённой защите'
+Check (Blocked) 'защита включена'
+$end = (Get-Date).AddSeconds(20)
+while (Test-Path $core) { Stop-Process -Name systemkillswitch -Force -ErrorAction SilentlyContinue; Remove-Item $core -Force -ErrorAction SilentlyContinue; if ((Get-Date) -gt $end) { throw 'файл не удалился' } }
+$t = Get-Date; Wait-For { -not (Blocked) } 10 'интернет вернулся сам'; Write-Host "  за $([int]((Get-Date) - $t).TotalMilliseconds) мс, нашего файла нет"
+Start-Sleep 40; Check (-not (Blocked) -and (Online) -and -not (Test-Path $core)) 'через 40 секунд интернет открыт'; Shot 'window-removed'
+Install $Setup; Check-Installed $Version
+Wait-For { Blocked } 10 'после повторной установки защита вернулась с прежними настройками'
+
+Step '5. Файл «Вернуть интернет»'
+$back = "$app\internet-back.cmd"
+& cmd.exe /c "`"$back`" /quiet" | Out-Host
+Check ($LASTEXITCODE -eq 0 -and -not (Blocked) -and (Online) -and -not (Running)) 'интернет вернулся'
+Start-Service $service; Start-Sleep 3 # так Windows запустит службу после перезагрузки
+Check ((Running) -and -not (Blocked) -and -not (Get-Content "$data\config.json" -Raw | ConvertFrom-Json).enabled) 'после запуска службы защита остаётся выключенной'
+Turn-On
+net.exe stop $service | Out-Host; Check (-not (Blocked)) 'команда net stop SystemKillSwitch тоже возвращает интернет'
+Turn-On
+
+Step '6. Удаление при включённой защите и открытом окне'
+Start-Process $window -ErrorAction SilentlyContinue; Start-Sleep 2
+Uninstall; Check-Gone
 Check ((Get-Content "$user\probe.txt") -eq 'user settings') 'личные настройки не тронуты'
 
-Step "4. Установка поверх $OldVersion из архива"
-# У машин Azure есть вторая сторона сетевой карты без TCP/IP. Старая версия на ней не включалась, новой она не мешает.
-Get-NetAdapter -Physical | Where-Object { -not (Get-NetIPInterface -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue) } | ForEach-Object { Write-Host "убираю $($_.Name)"; pnputil.exe /remove-device $_.PnPDeviceID | Out-Host }
+Step "7. Установка поверх $OldVersion из архива"
+# У машин Azure есть вторая сторона сетевой карты без TCP/IP. Старая версия на ней не включалась.
+Get-NetAdapter -Physical | Where-Object { -not (Get-NetIPInterface -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue) } | ForEach-Object { pnputil.exe /remove-device $_.PnPDeviceID | Out-Host }
 Start-Sleep 3
 $dl = "$env:USERPROFILE\Downloads\sks-old"; Expand-Archive $OldZip $dl
 Turn-On "$dl\System Kill Switch\systemkillswitch.exe"
-Check ((& $core --version) -eq $OldVersion) "$OldVersion перенеслась в Program Files сама"
-Copy-Item $core "$data\systemkillswitch.exe" # так служба лежала у самых старых копий
-Start-Process "$app\systemkillswitch-app.exe"; Start-Sleep 2
+Check ((OldRules) -gt 0 -and (OldTasks) -eq 1) "$OldVersion работает: правил $(OldRules)"
 $before = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
 $w = Start-Watch
-Install
-Check-Installed $NewVersion
-Check-Service $NewVersion
+Install $Setup; Check-Installed $Version
 Stop-Watch $w
+Check ((OldRules) -eq 0) 'правила старой версии сняты'
 $after = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
 Check ($after.enabled -and ($after.servers -join ',') -eq ($before.servers -join ',') -and $after.allow_lan -eq $before.allow_lan) 'настройки и включённая защита сохранились'
-Check (-not (Test-Path "$data\systemkillswitch.exe")) 'старой копии службы нет'
-Remove-Item "$data\refresh.try" -ErrorAction SilentlyContinue # не ждать пять минут после прошлой попытки
-Wait-For { @((Get-Item $rulesKey).GetValueNames() | Where-Object { (Get-ItemPropertyValue $rulesKey $_) -match '\|IFType=Wireless\|.*EmbedCtxt=SystemKillSwitch\|' }).Count -gt 0 } 150 'служба заменила старые правила по именам адаптеров на новые'
-Wait-For { $s = Get-Content "$data\status.json" -Raw | ConvertFrom-Json; $s.active -and -not @($s.checks | Where-Object { -not $_.ok }).Count } 100 'все проверки правил пройдены'
-Check (Blocked) 'защита работает'
-Check ((Get-Content "$user\probe.txt") -eq 'user settings') 'ключ и личные настройки не тронуты'
+Wait-For { $s = State; $s.active -and -not @($s.checks | Where-Object { -not $_.ok }).Count } 60 'все проверки правил пройдены'
 
-Step '5. Удаление испорченной программы'
-Get-Process -Name 'systemkillswitch*' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
-Disable-ScheduledTask -TaskName $task | Out-Null
-Set-Content $core 'broken'; Remove-Item "$app\systemkillswitch-app.exe" -Force
-Check ((Rules) -gt 0) 'правила ещё стоят'
-Uninstall
-Check-Gone
-
-Step '6. Прерванное удаление'
-Install
-Turn-On $core
-Start-Process (Uninstaller) -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-$end = (Get-Date).AddSeconds(60)
-while (-not (Test-Path "$env:SystemRoot\System32\Tasks\$cleanup")) { if ((Get-Date) -gt $end) { throw 'TIMEOUT: страховочное задание' } }
+Step '8. Прерванное удаление'
+$p = Start-Setup (Uninstaller) 'uninstall-broken'
+Wait-For { -not (Running) } 60 'служба остановлена'
 Get-Process -Name 'unins*', '_unins*', '_iu*' -ErrorAction SilentlyContinue | Stop-Process -Force
-Check (Test-Path $entry) 'удаление прервано на середине'
-Write-Host "  правил сразу после прерывания: $(Rules)"
-Wait-For { (Rules) -eq 0 -and -not (HasTask $cleanup) } 150 'Windows сама сняла правила и убрала страховочное задание'
-Check (-not (HasTask $task)) 'служба не вернёт правила'
-Check (-not (Blocked)) 'интернет не закрыт'
-Install
-Check-Installed $NewVersion
-Check ((Rules) -eq 0) 'после повторной установки защита не включается сама'
-Turn-On $core
-Uninstall
-Check-Gone
+Start-Sleep 5; Check (-not (Blocked) -and (Online)) 'удаление прервано, интернет работает'
+Install $Setup; Check-Installed $Version
+
+Step '9. Удаление испорченной программы'
+Turn-On
+Stop-Service $service; Set-Content $core 'broken'; Remove-Item $window -Force -ErrorAction SilentlyContinue
+Uninstall; Check-Gone
+
+Step "10. «Вернуть интернет» после $OldVersion без её удаления"
+Turn-On "$dl\System Kill Switch\systemkillswitch.exe"
+& cmd.exe /c "`"$PSScriptRoot\..\installer\internet-back.cmd`" /quiet" | Out-Host
+Check ($LASTEXITCODE -eq 0 -and (OldRules) -eq 0 -and (OldTasks) -eq 0 -and -not (Blocked)) 'правила и задание старой версии сняты'
 Write-Host "`nВсе сценарии прошли."

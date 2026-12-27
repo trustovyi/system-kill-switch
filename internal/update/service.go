@@ -97,6 +97,7 @@ func Confirm(base string, keys geoip.Keys, v, hash string) error {
 }
 
 type Job struct {
+	Platform                  string
 	Base, Current, Name, Temp string
 	Key                       ed25519.PublicKey
 	Authorize                 func(version, hash string) error
@@ -111,7 +112,7 @@ func (j Job) Run(automatic func() bool, manual bool) (s State) {
 	return
 }
 func (j Job) run(s *State, automatic func() bool, manual bool) error {
-	url := j.Base + "/latest/download/manifest.json"
+	url := Manifest(j.Base, j.Platform)
 	var raw, sig bytes.Buffer
 	if err := Fetch(url, &raw, 65536, 15*time.Second); err != nil {
 		return err

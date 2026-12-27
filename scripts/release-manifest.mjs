@@ -6,6 +6,8 @@ import {readFileSync,writeFileSync,openSync,fstatSync,constants,closeSync} from 
 
 const version=process.argv[2]
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('expected version x.y.z')
+// Windows has a list of its own, published under the fixed tag «windows»: node release-manifest.mjs 1.0.6 sign windows
+const windows=process.argv[4]==='windows'
 const files={}
 const hash=name=>createHash('sha256').update(readFileSync(name)).digest('hex')
 for(const line of readFileSync('SHA256SUMS.txt','utf8').trim().split('\n')){
@@ -13,8 +15,8 @@ for(const line of readFileSync('SHA256SUMS.txt','utf8').trim().split('\n')){
  if(!match || files[match[2]] || hash(match[2])!==match[1]) throw Error('invalid checksum list: '+line)
  files[match[2]]=match[1]
 }
-for(const suffix of ['macos.dmg','macos.zip','windows-arm64.zip','windows-x64.zip','linux-x64.tar.gz',
- 'linux-amd64','linux-arm64','darwin-amd64','darwin-arm64','windows-arm64.exe','windows-x64.exe','Setup.exe']){
+for(const name of Object.keys(files)) if((name==='System-Kill-Switch-Setup.exe')!==windows) delete files[name]
+for(const suffix of windows?['Setup.exe']:['macos.dmg','macos.zip','linux-x64.tar.gz','linux-amd64','linux-arm64','darwin-amd64','darwin-arm64']){
  if(!files['System-Kill-Switch-'+suffix]) throw Error('missing '+suffix)
 }
 const raw=Buffer.from(JSON.stringify({version,files},null,2)+'\n')

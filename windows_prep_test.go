@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/netip"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -178,257 +177,32 @@ func TestWindowsComplementExactV4AndCoverage(t *testing.T) {
 	}
 }
 
-type scriptRange struct {
-	family string
-	lo, hi netip.Addr
-	raw    string
-}
-
-var remoteAddressRe = regexp.MustCompile(`-RemoteAddress @\(([^)]*)\)`)
-var quotedRe = regexp.MustCompile(`'([^']*)'`)
-
-func parseScriptRanges(t *testing.T, script string) []scriptRange {
-	t.Helper()
-	lines := strings.Split(script, "\n")
-	var out []scriptRange
-	for _, line := range lines {
-		if !strings.Contains(line, "New-NetFirewallRule") {
-			continue
+func TestWindowsRulesText(t *testing.T) {
+	for _, lan := range []bool{false, true} {
+		p := testWinPlan(t, lan)
+		text := GenWin(p)
+		if text != GenWin(p) || strings.Contains(text, "pwned") {
+			t.Fatal("unexpected text")
 		}
-		m := remoteAddressRe.FindStringSubmatch(line)
-		if m == nil {
-			t.Fatalf("New-NetFirewallRule без -RemoteAddress: %s", line)
-		}
-		family := "IPv4"
-		if strings.Contains(line, " block IPv6 ") {
-			family = "IPv6"
-		}
-		for _, q := range quotedRe.FindAllStringSubmatch(m[1], -1) {
-			raw := q[1]
-			loS, hiS, ok := strings.Cut(raw, "-")
-			if !ok {
-				loS, hiS = raw, raw
-			}
-			lo, err := netip.ParseAddr(loS)
-			if err != nil {
-				t.Fatalf("плохой адрес %q в %q: %v", loS, raw, err)
-			}
-			hi, err := netip.ParseAddr(hiS)
-			if err != nil {
-				t.Fatalf("плохой адрес %q в %q: %v", hiS, raw, err)
-			}
-			out = append(out, scriptRange{family: family, lo: lo, hi: hi, raw: raw})
-		}
-	}
-	return out
-}
-
-func TestWindowsGenOnScriptRules(t *testing.T) {
-	p := testWinPlan(t, false)
-	script := GenWinOn(p)
-
-	for _, want := range []string{
-		"$ErrorActionPreference = 'Stop'",
-		"Get-NetFirewallProfile",
-		"Get-NetAdapter -Physical",
-		"-Direction Outbound",
-		"-Action Block",
-		"-Group 'SystemKillSwitch'",
-		"InterfaceType = 'Wired'",
-		"InterfaceType = 'Wireless'",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("в скрипте нет %q", want)
-		}
-	}
-	// A disabled adapter must not stop the protection, a computer without adapters neither.
-	if strings.Contains(script, "Не найдено") || strings.Contains(script, "LocalAddress") {
-		t.Error("лишнее условие для адаптеров")
-	}
-	if strings.Contains(script, "Remove-Item") || strings.Contains(script, "pwned") {
-		t.Error("посторонние строки из Plan попали в PowerShell-скрипт")
-	}
-
-	remove := strings.Index(script, "$old | Remove-NetFirewallRule")
-	create := strings.Index(script, "New-NetFirewallRule")
-	adapters := strings.Index(script, "Get-NetAdapter -Physical")
-	if remove < 0 || create < 0 || adapters < 0 {
-		t.Fatalf("не найдены ключевые шаги скрипта: remove=%d adapters=%d create=%d", remove, adapters, create)
-	}
-	if !(adapters < remove) {
-		t.Error("проверка физических адаптеров должна идти до удаления старых правил")
-	}
-	if remove < strings.LastIndex(script, "New-NetFirewallRule") || strings.Index(script, "$old = @(") >= create {
-		t.Error("snapshot old rules before creation, retire only after all replacements")
-	}
-	if strings.Count(script, "Remove-NetFirewallRule") != 1 {
-		t.Errorf("Remove-NetFirewallRule должен встречаться один раз, встретился %d", strings.Count(script, "Remove-NetFirewallRule"))
-	}
-
-	rs := parseScriptRanges(t, script)
-	if len(rs) == 0 {
-		t.Fatal("в скрипте нет диапазонов RemoteAddress")
-	}
-	families := map[string]int{}
-	seen := map[string]bool{}
-	displayNames := map[string]bool{}
-	for _, r := range rs {
-		families[r.family]++
-		if r.family == "IPv4" && (!r.lo.Is4() || !r.hi.Is4()) {
-			t.Errorf("в IPv4-правиле не IPv4 диапазон: %s", r.raw)
-		}
-		if r.family == "IPv6" && (r.lo.Is4() || r.hi.Is4()) {
-			t.Errorf("в IPv6-правиле не IPv6 диапазон: %s", r.raw)
-		}
-		if r.hi.Less(r.lo) {
-			t.Errorf("перевёрнутый диапазон: %s", r.raw)
-		}
-		if seen[r.family+"|"+r.raw] {
-			t.Errorf("дубликат диапазона: %s %s", r.family, r.raw)
-		}
-		seen[r.family+"|"+r.raw] = true
-	}
-	if families["IPv4"] == 0 || families["IPv6"] == 0 {
-		t.Errorf("должны быть правила и для IPv4, и для IPv6: %v", families)
-	}
-	for _, line := range strings.Split(script, "\n") {
-		if !strings.Contains(line, "New-NetFirewallRule") {
-			continue
-		}
-		m := regexp.MustCompile(`-DisplayName '([^']*)'`).FindStringSubmatch(line)
-		if m == nil {
-			t.Errorf("у правила нет DisplayName: %s", line)
-			continue
-		}
-		if displayNames[m[1]] {
-			t.Errorf("повторяющееся DisplayName: %s", m[1])
-		}
-		displayNames[m[1]] = true
-		if strings.Contains(line, "-Action Allow") {
-			t.Errorf("в on-скрипте не должно быть Allow-правил: %s", line)
-		}
-	}
-
-	// Проверяем, что в RemoteAddress попал именно complement(allowed), без allow-адресов.
-	allowed := p.allowedPrefixes()
-	var v4rs, v6rs []ipRange
-	for _, r := range rs {
-		ir := ipRange{r.lo, r.hi}
-		if r.lo.Is4() {
-			v4rs = append(v4rs, ir)
-		} else {
-			v6rs = append(v6rs, ir)
-		}
-	}
-	for _, pref := range allowed {
-		if pref.Addr().Is4() {
-			if rangesOverlapPrefix(v4rs, pref) {
-				t.Errorf("IPv4 allow %s попал в RemoteAddress", pref)
-			}
-		} else if rangesOverlapPrefix(v6rs, pref) {
-			t.Errorf("IPv6 allow %s попал в RemoteAddress", pref)
-		}
-	}
-	// Адреса вне allow должны блокироваться.
-	for _, x := range []string{"192.0.2.9", "192.0.2.128", "192.0.2.176", "192.0.2.201", "192.0.2.254"} {
-		if !addrInRanges(v4rs, x) {
-			t.Errorf("IPv4 %s вне allow отсутствует в блокирующих диапазонах", x)
-		}
-	}
-	for _, x := range []string{"2001:db8::11", "2001:db8:200::1", "2001:db8:ffff::1"} {
-		if !addrInRanges(v6rs, x) {
-			t.Errorf("IPv6 %s вне allow отсутствует в блокирующих диапазонах", x)
-		}
-	}
-
-	// Скрипт детерминирован: повторная генерация не добавляет дублей.
-	if second := GenWinOn(p); second != script {
-		t.Error("повторная генерация GenWinOn дала другой скрипт")
-	}
-}
-
-func TestWindowsGenOnAllowLAN(t *testing.T) {
-	without := parseScriptRanges(t, GenWinOn(testWinPlan(t, false)))
-	with := parseScriptRanges(t, GenWinOn(testWinPlan(t, true)))
-	if !containsPrefix(testWinPlan(t, true).allowedPrefixes(), netip.MustParsePrefix(lanV4[0])) {
-		t.Fatal("тестовый план с AllowLAN не содержит LAN-сеть")
-	}
-	// Без AllowLAN LAN-адреса блокируются, с AllowLAN — вырезаны из блока.
-	var lanSamples []string
-	for _, s := range lanV4 {
-		lanSamples = append(lanSamples, netip.MustParsePrefix(s).Addr().Next().String())
-	}
-	for _, x := range lanSamples {
-		var rsNoLAN, rsLAN []ipRange
-		for _, r := range without {
-			if r.lo.Is4() {
-				rsNoLAN = append(rsNoLAN, ipRange{r.lo, r.hi})
+		rs := parseWinRanges(text)
+		for _, pref := range p.allowedPrefixes() {
+			if hits(rs, pref) {
+				t.Errorf("allow %s is closed", pref)
 			}
 		}
-		for _, r := range with {
-			if r.lo.Is4() {
-				rsLAN = append(rsLAN, ipRange{r.lo, r.hi})
+		for _, x := range []string{"192.0.2.9", "192.0.2.254", "2001:db8::11", "2001:db8:ffff::1"} {
+			if !addrInRanges(rs, x) {
+				t.Errorf("%s is open", x)
 			}
 		}
-		if !addrInRanges(rsNoLAN, x) {
-			t.Errorf("без AllowLAN %s должен блокироваться", x)
+		for _, x := range []string{"10.0.0.1", "192.168.0.1", "fc00::1"} {
+			if addrInRanges(rs, x) == lan {
+				t.Errorf("local %s, LAN %v", x, lan)
+			}
 		}
-		if addrInRanges(rsLAN, x) {
-			t.Errorf("с AllowLAN %s не должен блокироваться", x)
+		if addrInRanges(rs, "fe80::1") {
+			t.Error("neighbour discovery is closed")
 		}
-	}
-	// IPv6 link-local/multicast разрешены и без AllowLAN, а ULA fc00::/7 — только с ним.
-	var v6NoLAN, v6LAN []ipRange
-	for _, r := range without {
-		if !r.lo.Is4() {
-			v6NoLAN = append(v6NoLAN, ipRange{r.lo, r.hi})
-		}
-	}
-	for _, r := range with {
-		if !r.lo.Is4() {
-			v6LAN = append(v6LAN, ipRange{r.lo, r.hi})
-		}
-	}
-	linkLocal := netip.MustParsePrefix(alwaysV6[0]).Addr().Next().String()
-	if addrInRanges(v6NoLAN, linkLocal) || addrInRanges(v6LAN, linkLocal) {
-		t.Errorf("%s не должен блокироваться", linkLocal)
-	}
-	var ulaSample string
-	for _, s := range lanV6 {
-		p := netip.MustParsePrefix(s)
-		if p.Addr().Is6() && !p.Addr().IsLinkLocalUnicast() {
-			ulaSample = p.Addr().Next().String()
-			break
-		}
-	}
-	if ulaSample == "" {
-		t.Fatal("в lanV6 не найдена ULA-сеть")
-	}
-	if !addrInRanges(v6NoLAN, ulaSample) {
-		t.Errorf("без AllowLAN %s должен блокироваться", ulaSample)
-	}
-	if addrInRanges(v6LAN, ulaSample) {
-		t.Errorf("с AllowLAN %s не должен блокироваться", ulaSample)
-	}
-}
-
-func TestWindowsGenOffAndActive(t *testing.T) {
-	off := GenWinOff()
-	if !strings.Contains(off, "Get-NetFirewallRule -Group 'SystemKillSwitch'") ||
-		!strings.Contains(off, "Remove-NetFirewallRule") ||
-		!strings.Contains(off, "-ErrorAction SilentlyContinue") {
-		t.Errorf("GenWinOff не удаляет все правила группы SystemKillSwitch: %q", off)
-	}
-	if strings.Contains(off, "New-NetFirewallRule") || strings.Contains(off, "-Action Allow") {
-		t.Errorf("GenWinOff не должен создавать правила: %q", off)
-	}
-	if strings.Count(off, "Remove-NetFirewallRule") != 1 {
-		t.Errorf("GenWinOff должен выполнять одно удаление: %q", off)
-	}
-
-	active := GenWinActive()
-	if !strings.Contains(active, "Get-NetFirewallRule -Group 'SystemKillSwitch'") || !strings.Contains(active, "exit 1") {
-		t.Errorf("GenWinActive некорректна: %q", active)
 	}
 }
 
@@ -449,18 +223,9 @@ func TestWindowsVerifyDirectChecksAllPrefixes(t *testing.T) {
 		t.Errorf("неожиданная деталь ошибки: %q", c.Detail)
 	}
 
-	// Сгенерированный скрипт on не должен блокировать direct-сети.
 	p := testWinPlan(t, false)
-	var lines []string
-	for _, r := range parseScriptRanges(t, GenWinOn(p)) {
-		raw := r.raw
-		if !strings.Contains(raw, "-") {
-			raw = raw + "-" + raw
-		}
-		lines = append(lines, raw)
-	}
-	if c := verifyDirectWindows(strings.Join(lines, "\n"), p.Direct); !c.OK {
-		t.Fatalf("verifyDirectWindows забраковал корректный скрипт: %s", c.Detail)
+	if c := verifyDirectWindows(GenWin(p), p.Direct); !c.OK {
+		t.Fatalf("verifyDirectWindows rejected right rules: %s", c.Detail)
 	}
 }
 
@@ -498,21 +263,6 @@ func TestCountryToggleKeepsExplicitExceptions(t *testing.T) {
 		if !addrInRanges(blocked, "198.51.100.1") || !strings.Contains(pf, "block return out quick all") || !strings.Contains(nft, "counter reject") {
 			t.Fatal("default block lost")
 		}
-	}
-}
-
-func TestWindowsTapAddress(t *testing.T) {
-	p := testWinPlan(t, false)
-	p.TapAddrs = []netip.Addr{netip.MustParseAddr("10.8.0.6")}
-	script := GenWinOn(p)
-	if !strings.Contains(script, "$net.LocalAddress = @('0.0.0.0-10.8.0.5','10.8.0.7-255.255.255.255')") {
-		t.Error("адрес TAP не вычтен")
-	}
-	if strings.Count(script, "LocalAddress") != 1 || !strings.Contains(script, "-Description 'tap:10.8.0.6'") {
-		t.Error("для IPv6 адреса TAP нет")
-	}
-	if winTapMoved("#mark tap:10.8.0.6\r\n#now tap:10.8.0.6\r\n") || !winTapMoved("#mark tap:10.8.0.6\n#now tap:\n") {
-		t.Error("смена адреса TAP")
 	}
 }
 

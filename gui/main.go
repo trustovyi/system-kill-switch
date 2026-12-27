@@ -155,7 +155,24 @@ func configDir() string {
 }
 
 func readStatus() Status {
-	return readStatusFile(filepath.Join(configDir(), "status.json"), boot.Start())
+	st := readStatusFile(filepath.Join(configDir(), "status.json"), boot.Start())
+	if !serviceAlive() {
+		st = st.withoutService()
+	}
+	return st
+}
+
+// withoutService: on Windows the rules live only as long as the service. What it wrote before is history.
+func (s Status) withoutService() Status {
+	if s.Updated == "" && !s.unreadable {
+		return s
+	}
+	enabled := s.Enabled || s.unreadable
+	s.unreadable, s.Active, s.Checks, s.ClosedVPN, s.ActiveSince = false, false, nil, "", 0
+	if s.Enabled = enabled; enabled {
+		s.LastError, s.Reason = "service", "service_off"
+	}
+	return s
 }
 
 func readStatusFile(path string, bootTime int64) Status {

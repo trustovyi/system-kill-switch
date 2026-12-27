@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -38,17 +37,6 @@ func winJoin(dir, name string) string {
 	return dir + `\` + name
 }
 
-func winBase(p string) string {
-	p = cleanWinPath(p)
-	if p == "" {
-		return ""
-	}
-	if i := strings.LastIndexByte(p, '\\'); i >= 0 {
-		return p[i+1:]
-	}
-	return p
-}
-
 func isInWinProgramDir(exe, progDir string) bool {
 	if progDir == "" {
 		return false
@@ -59,25 +47,4 @@ func isInWinProgramDir(exe, progDir string) bool {
 func isRegularFile(path string) bool {
 	st, err := os.Lstat(path)
 	return err == nil && st.Mode().IsRegular()
-}
-
-// isWinBundleDir reports whether dir holds both GUI bundle binaries as regular files.
-func isWinBundleDir(dir string) bool {
-	if dir == "" {
-		return false
-	}
-	return isRegularFile(filepath.Join(dir, "systemkillswitch.exe")) &&
-		isRegularFile(filepath.Join(dir, "systemkillswitch-app.exe"))
-}
-
-// isPortableWinBundle reports whether exe is systemkillswitch.exe from an unpacked Windows
-// ZIP bundle located outside C:\Program Files\System Kill Switch (and not a standalone CLI).
-func isPortableWinBundle(exe, progDir string) bool {
-	if progDir == "" || isInWinProgramDir(exe, progDir) {
-		return false
-	}
-	if !strings.EqualFold(winBase(exe), "systemkillswitch.exe") {
-		return false
-	}
-	return isWinBundleDir(filepath.Dir(exe))
 }

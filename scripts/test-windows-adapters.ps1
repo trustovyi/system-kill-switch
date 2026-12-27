@@ -1,9 +1,9 @@
 ﻿# Настоящая защита при разных наборах сетевых адаптеров. Только на отдельном компьютере CI.
 # Закрывает адреса для примеров и 1.1.1.1, остальное разрешено: иначе защита отрежет сам компьютер CI.
-param([Parameter(Mandatory)][string]$Core)
+param([Parameter(Mandatory)][string]$Setup)
 . $PSScriptRoot/adapters.ps1
+$Core = "$env:ProgramFiles\System Kill Switch\systemkillswitch.exe"
 $data = "$env:ProgramData\System Kill Switch"
-$task = 'System Kill Switch Refresh'
 $main = '203.0.113.1'; $loop = '192.0.2.1'; $tun = '198.51.100.1'; $late = '198.18.5.1'; $tap = '198.19.5.1'
 function Check([bool]$ok, [string]$what) { if ($ok) { Write-Host "  ok: $what" } else { Show; throw "FAILED: $what" } }
 function Step([string]$name) { Write-Host "`n== $name ($(Get-Date -Format HH:mm:ss))" }
@@ -16,10 +16,7 @@ function Wait-For([scriptblock]$cond, [int]$seconds, [string]$what) {
   while (-not (& $cond)) { if ((Get-Date) -gt $end) { throw "TIMEOUT: $what" }; Start-Sleep 1 }
   Write-Host "  ok: $what"
 }
-function Rules { @(Get-NetFirewallRule -Group 'SystemKillSwitch' -ErrorAction SilentlyContinue).Count }
 function Turn-On { & $Core on --server $allow | Out-Host; Check ($LASTEXITCODE -eq 0) 'защита включилась'
-  # Дальше служба выключена: закрывать должны сами правила, а не их обновление раз в минуту.
-  Disable-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue | Out-Null
   $s = State; Check ($s.enabled -and $s.active -and -not $s.reason -and -not @($s.checks | Where-Object { -not $_.ok -and $_.name -notlike 'Включится*' }).Count) 'все проверки правил пройдены' }
 # Всё, кроме закрытых адресов.
 $allow = @(,@(0L, 0))
@@ -33,6 +30,9 @@ foreach ($c in @(0xC0000200L, 24), @(0xC6336400L, 24), @(0xCB007100L, 24), @(0xC
   $allow = $next
 }
 $allow = ($allow | ForEach-Object { $n = $_[0]; (@(24, 16, 8, 0 | ForEach-Object { ($n -shr $_) -band 255 }) -join '.') + "/$($_[1])" }) -join ','
+
+$p = Start-Process $Setup -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+Check ($p.ExitCode -eq 0) 'установка'
 
 Step 'Адаптеры: рабочий, VPN Wintun, старый VPN TAP, выключенный, без TCP/IP'
 New-Loopback 'test-loop'; New-Loopback 'test-bare'; New-Wintun 'test-tun'; New-Tap 'test-tap'
@@ -64,26 +64,20 @@ Remove-NetRoute -InterfaceAlias 'test-loop' -DestinationPrefix '192.0.2.0/24' -C
 New-Loopback 'test-new'; Set-Path 'test-new' '10.81.0.2' '192.0.2.0/24'; Closed $loop 'новый адаптер'
 Step 'Старый VPN получил другой адрес'
 Remove-NetIPAddress -InterfaceAlias 'test-tap' -AddressFamily IPv4 -Confirm:$false; Set-Path 'test-tap' '10.79.0.9' '198.19.0.0/16'
-Closed $tap 'до обновления правил закрыт и он'
-New-NetRoute -InterfaceAlias 'test-tap' -DestinationPrefix '0.0.0.0/0' -NextHop '0.0.0.0' -RouteMetric 9000 -PolicyStore ActiveStore | Out-Null
-& $Core status | Out-Null; Check ((State).closed_vpn -eq 'test-tap') 'окно назовёт закрытый VPN'
-Remove-Item "$data\refresh.try" -ErrorAction SilentlyContinue; & $Core scheduled | Out-Host
-Check (-not (State).closed_vpn) 'закрытых VPN нет'; Opened $tap 'служба увидела новый адрес'; Closed $loop 'остальное закрыто'
+Opened $tap 'адаптер старого VPN открыт с любым адресом'; Closed $loop 'остальное закрыто'
+Check (-not (State).closed_vpn) 'закрытых VPN нет'
 
-Step 'Правила пропали: служба возвращает их сама'
-Enable-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue | Out-Null
-Get-NetFirewallRule -Group 'SystemKillSwitch' | Remove-NetFirewallRule
-Remove-Item "$data\refresh.try" -ErrorAction SilentlyContinue; & $Core scheduled | Out-Host
-Check ((Rules) -gt 0) 'правила вернулись'; Closed $main 'основная сеть'
+Step 'Файрвол Windows выключен: защита держит сама'
+Set-NetFirewallProfile -All -Enabled False
+try { Closed $main 'основная сеть'; Closed $loop 'новый адаптер'; Opened $tun 'VPN Wintun' } finally { Set-NetFirewallProfile -All -Enabled True }
 
 Step 'Выключает человек'
-& $Core off | Out-Host; Check ($LASTEXITCODE -eq 0 -and (Rules) -eq 0) 'правил нет'; Opened $main 'основная сеть'
+& $Core off | Out-Host; Check ($LASTEXITCODE -eq 0 -and -not (State).active) 'правил нет'; Opened $main 'основная сеть'
 Get-Content "$data\events.log" -Encoding utf8 | Out-Host
 
-Step 'Брандмауэр выключен: отказ с причиной'
-Set-NetFirewallProfile -Profile Public -Enabled False
-try { & $Core on --server $allow 2>&1 | Out-Host; $code = $LASTEXITCODE } finally { Set-NetFirewallProfile -Profile Public -Enabled True }
-$s = State; Check ($code -ne 0 -and -not $s.active -and -not $s.enabled -and $s.reason -eq 'firewall_off') "код $code, причина $($s.reason)"
-Turn-On; Closed $main 'после включения брандмауэра'
-& $Core off | Out-Host
+Step 'Служба остановлена: интернет обычный, включение запускает её снова'
+Turn-On; Closed $main 'основная сеть'
+net.exe stop SystemKillSwitch | Out-Host; Opened $main 'без службы правил нет'
+Turn-On; Closed $main 'основная сеть'
+& $Core off | Out-Host; Opened $main 'основная сеть'
 Write-Host "`nВсе сценарии прошли."
