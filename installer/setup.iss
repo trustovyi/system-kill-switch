@@ -307,6 +307,8 @@ begin
     DeleteTask(OldTask);
     DeleteTask(LegacyTask);
     DeleteTask(CleanupTask);
+    // /T: версии до 1.0.5 ставят правила через PowerShell и могли делать это как раз сейчас.
+    Run('taskkill.exe', '/F /T /IM systemkillswitch.exe');
     KillWindow;
     RemoveOldRules;
     Sleep(500);
