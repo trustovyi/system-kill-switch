@@ -4,7 +4,7 @@
 
 System Kill Switch сам не подключает VPN. Используйте его вместе с VPN-клиентом.
 
-**[Скачать последнюю версию](https://github.com/trustovyi/system-kill-switch/releases/latest)** · [Инструкции по установке в Telegraph](https://telegra.ph/System-Kill-Switch--zashchita-ot-utechek-12-21)
+**[Все версии](https://github.com/trustovyi/system-kill-switch/releases)** · [Инструкции по установке в Telegraph](https://telegra.ph/System-Kill-Switch--zashchita-ot-utechek-12-21)
 
 ## Где взять ключ
 
@@ -14,13 +14,15 @@ System Kill Switch сам не подключает VPN. Используйте 
 
 Один ключ можно использовать **на трёх компьютерах одновременно**. Их активация не занимает места в лимите устройств VPN-подписки.
 
-Ключ работает, пока у подписки есть доступ, в том числе в льготный период и в режиме «только Telegram». Когда сервер подтвердит, что доступ полностью закончился, служба при очередной проверке сама выключит защиту. В окне появится сообщение «Подписка неактивна. Пополните баланс в боте.» Если сервер не отвечает, защита остаётся включённой.
+Ключ работает, пока у подписки есть доступ, в том числе в льготный период и в режиме «только Telegram». Когда доступ закончится или вы поставите VPN на паузу, включить защиту заново будет нельзя, но уже включённая останется. Выключить её можете только вы. Если правила пропадут из системы, служба вернёт их сама.
+
+> Для Windows пока доступна версия 1.0.4. В ней после конца подписки служба выключает защиту сама.
 
 ## Установка
 
 ### macOS
 
-[Скачать DMG для Apple Silicon и Intel](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-macos.dmg) · [Инструкция для Mac](https://telegra.ph/System-Kill-Switch-dlya-Mac-12-21)
+[Скачать DMG для Apple Silicon и Intel](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.5/System-Kill-Switch-macos.dmg) · [Инструкция для Mac](https://telegra.ph/System-Kill-Switch-dlya-Mac-12-21)
 
 1. Откройте DMG и перетащите **System Kill Switch** в «Программы».
 2. Если macOS блокирует первый запуск, убедитесь, что скачали приложение из релиза выше. Для этой копии можно снять карантин через «Терминал».
@@ -35,10 +37,10 @@ xattr -dr com.apple.quarantine "/Applications/System Kill Switch.app"
 
 ### Windows
 
-Выберите ZIP по типу процессора. Его можно посмотреть в разделе **Параметры → Система → О системе → Тип системы**.
+Сейчас для Windows доступна версия 1.0.4. Выберите ZIP по типу процессора. Его можно посмотреть в разделе **Параметры → Система → О системе → Тип системы**.
 
-- [Windows x64](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-windows-x64.zip) — большинство компьютеров с Intel или AMD.
-- [Windows ARM64](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-windows-arm64.zip) — компьютеры с процессором ARM, в том числе Snapdragon, и Windows 11 ARM в UTM.
+- [Windows x64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.4/System-Kill-Switch-windows-x64.zip) — большинство компьютеров с Intel или AMD.
+- [Windows ARM64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.4/System-Kill-Switch-windows-arm64.zip) — компьютеры с процессором ARM, в том числе Snapdragon, и Windows 11 ARM в UTM.
 
 1. Нажмите на ZIP правой кнопкой и выберите **«Извлечь всё»**.
 2. В распакованной папке запустите `systemkillswitch-app.exe`. Если SmartScreen предупредит о запуске, проверьте источник файла. Для программы из официального релиза выберите **«Подробнее» → «Выполнить в любом случае»**.
@@ -48,7 +50,7 @@ xattr -dr com.apple.quarantine "/Applications/System Kill Switch.app"
 
 ### Linux
 
-[Скачать архив для Linux x64](https://github.com/trustovyi/system-kill-switch/releases/latest/download/System-Kill-Switch-linux-x64.tar.gz) · [Инструкция для Linux](https://telegra.ph/System-Kill-Switch-dlya-Linux-12-21)
+[Скачать архив для Linux x64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.5/System-Kill-Switch-linux-x64.tar.gz) · [Инструкция для Linux](https://telegra.ph/System-Kill-Switch-dlya-Linux-12-21)
 
 В терминале откройте папку со скачанным архивом и выполните команды.
 
