@@ -38,6 +38,13 @@ type Status struct {
 }
 
 func writeStatus(errMsg string) {
+	if !inService {
+		// Windows: the service has already answered, it writes the status. Without it nothing protects.
+		clientError = errMsg
+		if done, err := viaService("status", Config{}); done && err == nil {
+			return
+		}
+	}
 	cfg := loadConfig()
 	st := Status{
 		Version:     version,

@@ -245,13 +245,11 @@ func verifyWinAdapters(text string) Check {
 	return c
 }
 
-// tunnelMoved: a TAP adapter got another address, the rules have to be made again to let it through.
+// tunnelMoved: the set of adapters has changed, the rules have to be made again to let it through.
 var tunnelMoved bool
 
 // closedVPN: a VPN adapter with a route to the internet that the rules close, the window names it.
 var closedVPN string
-
-func winTapMoved(text string) bool { return winMark(text, "#mark ") != winMark(text, "#now ") }
 
 func winMark(text, name string) string {
 	for _, line := range strings.Split(text, "\n") {

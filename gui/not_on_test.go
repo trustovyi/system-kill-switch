@@ -42,7 +42,7 @@ func TestSwitchOnNeverSilent(t *testing.T) {
 		err         error
 		title, text string
 	}{
-		"firewall off":        {Status{LastError: "x", Reason: "firewall_off"}, "", failed, notOnTitle, "Брандмауэр Windows выключен"},
+		"service off":         {Status{LastError: "x", Reason: "service_off"}, "", failed, notOnTitle, "Служба System Kill Switch не работает"},
 		"unknown cause":       {Status{LastError: "x", Reason: "unknown"}, "", failed, notOnTitle, "Система не приняла правила"},
 		"old core, no reason": {Status{}, "", failed, notOnTitle, coreFailed},
 		"no rights":           {Status{}, "not authorized", failed, notOnTitle, "Права администратора не получены"},
@@ -71,7 +71,7 @@ func TestSwitchOnNeverSilent(t *testing.T) {
 
 func TestEveryReasonHasText(t *testing.T) {
 	seen := map[string]bool{}
-	for _, code := range []string{"firewall_off", "firewall_service", "no_rights", "policy", "no_nft", "pf", "not_applied", "no_list", "no_servers", "no_powershell", "unknown"} {
+	for _, code := range []string{"service_off", "firewall_service", "no_rights", "policy", "no_nft", "pf", "not_applied", "no_list", "no_servers", "unknown"} {
 		text := reasonText(code)
 		if seen[text] {
 			t.Errorf("%s has no text of its own", code)

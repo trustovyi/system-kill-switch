@@ -12,6 +12,12 @@ AppVerName=System Kill Switch {#AppVersion}
 AppPublisher=System Kill Switch
 AppPublisherURL=https://github.com/trustovyi/system-kill-switch
 VersionInfoVersion={#AppVersion}.0
+VersionInfoCompany=System Kill Switch
+VersionInfoDescription=System Kill Switch Setup
+VersionInfoProductName=System Kill Switch
+VersionInfoProductVersion={#AppVersion}
+VersionInfoCopyright=github.com/trustovyi/system-kill-switch
+VersionInfoOriginalFileName=System-Kill-Switch-Setup.exe
 DefaultDirName={autopf}\System Kill Switch
 UsePreviousAppDir=no
 DisableDirPage=yes
@@ -25,11 +31,11 @@ UninstallDisplayIcon={app}\systemkillswitch-app.exe
 UninstallDisplayName=System Kill Switch
 OutputDir={#OutDir}
 OutputBaseFilename=System-Kill-Switch-Setup
-Compression=lzma2/max
-SolidCompression=yes
+Compression=none
+SolidCompression=no
 WizardStyle=modern
 ShowLanguageDialog=no
-; Окно и службу закрывает раздел [Code]: защита при этом не снимается.
+; Окно и службу перезапускает раздел [Code]: защита при этом не прерывается.
 CloseApplications=no
 RestartApplications=no
 SetupLogging=yes
@@ -50,9 +56,11 @@ Source: "{#X64Dir}\systemkillswitch.exe"; DestDir: "{app}"; Check: not IsArm64; 
 Source: "{#X64Dir}\systemkillswitch-app.exe"; DestDir: "{app}"; Check: not IsArm64; Flags: replacesameversion
 Source: "{#Arm64Dir}\systemkillswitch.exe"; DestDir: "{app}"; Check: IsArm64; Flags: replacesameversion
 Source: "{#Arm64Dir}\systemkillswitch-app.exe"; DestDir: "{app}"; Check: IsArm64; Flags: replacesameversion
+Source: "internet-back.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\System Kill Switch"; Filename: "{app}\systemkillswitch-app.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\Вернуть интернет (System Kill Switch)"; Filename: "{app}\internet-back.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\systemkillswitch-app.exe"
 Name: "{autodesktop}\System Kill Switch"; Filename: "{app}\systemkillswitch-app.exe"; WorkingDir: "{app}"
 
 [Run]
@@ -63,102 +71,175 @@ Type: filesandordirs; Name: "{app}"
 
 [Code]
 const
-  RefreshTask = 'System Kill Switch Refresh';
+  Service = 'SystemKillSwitch';
+  OldTask = 'System Kill Switch Refresh';
   LegacyTask = 'VPNLock Refresh';
   CleanupTask = 'System Kill Switch Cleanup';
-  Groups = '''SystemKillSwitch'',''VPNLock''';
   RulesKey = 'SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules';
+  ServiceKey = 'SYSTEM\CurrentControlSet\Services\SystemKillSwitch';
 
 var
-  ServicePaused, ServiceFailed: Boolean;
+  Moved: TStringList;
+  Finished, ServiceFailed, TaskPaused: Boolean;
 
 function Run(const FileName, Params: String): Integer;
 begin
-  if not Exec(FileName, Params, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+  if not Exec(ExpandConstant('{sys}\') + FileName, Params, '', SW_HIDE, ewWaitUntilTerminated, Result) then
     Result := -1;
-  Log(Format('%s: %d', [ExtractFileName(FileName), Result]));
+  Log(Format('%s: %d', [FileName, Result]));
 end;
 
-function Tasks(const Params: String): Integer;
+function Updating: Boolean;
+var
+  I: Integer;
 begin
-  Result := Run(ExpandConstant('{sys}\schtasks.exe'), Params);
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/UPDATE') = 0 then
+      Result := True;
 end;
 
-function PowerShell(const Script: String): Integer;
-begin
-  Result := Run(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + Script + '"');
-end;
-
+// Задания прежних версий. Если задания нет, ничего не запускается.
 procedure DeleteTask(const Name: String);
 begin
-  Tasks('/End /TN "' + Name + '"');
-  Tasks('/Delete /F /TN "' + Name + '"');
+  if not FileExists(ExpandConstant('{sys}\Tasks\') + Name) then
+    exit;
+  Run('schtasks.exe', '/End /TN "' + Name + '"');
+  Run('schtasks.exe', '/Delete /F /TN "' + Name + '"');
 end;
 
-function CoreRunning: Boolean;
+function ServiceExists: Boolean;
 begin
-  Result := Run(ExpandConstant('{cmd}'),
-    '/C tasklist /FI "IMAGENAME eq systemkillswitch.exe" | find /I "systemkillswitch.exe"') = 0;
-end;
-
-procedure KillCore;
-begin
-  // /T: вместе с PowerShell, который в этот момент может записывать правила.
-  Run(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM systemkillswitch.exe');
+  Result := RegKeyExists(HKLM, ServiceKey);
 end;
 
 procedure KillWindow;
 begin
-  // Без /T: браузер, открытый из окна, считается его дочерним процессом, а установщик мог запустить браузер.
-  Run(ExpandConstant('{sys}\taskkill.exe'), '/F /IM systemkillswitch-app.exe');
+  Run('taskkill.exe', '/F /IM systemkillswitch-app.exe');
+end;
+
+procedure StopService;
+var
+  I: Integer;
+begin
+  if not ServiceExists then
+    exit;
+  // net ждёт, пока служба остановится.
+  Run('net.exe', 'stop ' + Service);
+  for I := 1 to 20 do
+  begin
+    if Run('cmd.exe', '/C sc.exe query ' + Service + ' | find "STOPPED"') = 0 then
+      exit;
+    Sleep(250);
+  end;
+  Run('taskkill.exe', '/F /IM systemkillswitch.exe');
 end;
 
 // ---------- Установка ----------
+
+// Работающий файл нельзя заменить, но можно переименовать: программа и защита продолжают работать.
+procedure MoveAside(const Name: String);
+var
+  FileName: String;
+  Old, New: Int64;
+begin
+  FileName := ExpandConstant('{app}\') + Name;
+  DeleteFile(FileName + '.old');
+  if not FileExists(FileName) then
+    exit;
+  // Версию новее, которую поставило автообновление, старый установщик не трогает.
+  if GetPackedVersion(FileName, Old) and StrToVersion('{#AppVersion}.0', New) and (ComparePackedVersion(Old, New) > 0) then
+    exit;
+  if FileExists(FileName + '.old') then
+    RenameFile(FileName + '.old', FileName + '.' + GetDateTimeString('hhnnss', #0, #0) + '.old');
+  if RenameFile(FileName, FileName + '.old') then
+    Moved.Add(FileName);
+end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   I: Integer;
 begin
   Result := '';
-  // Остаток прерванного удаления снял бы правила у заново установленной программы.
   DeleteTask(CleanupTask);
-  if Tasks('/Query /TN "' + RefreshTask + '"') = 0 then
-    ServicePaused := Tasks('/Change /TN "' + RefreshTask + '" /DISABLE') = 0;
-  // Дать текущей проверке закончить. Правила фаервола остаются на месте всё время установки.
-  I := 0;
-  while (I < 30) and CoreRunning do
+  // Версии до 1.0.5 работали заданием каждую минуту. Правила остаются, пока новая служба не поставит свои.
+  if FileExists(ExpandConstant('{sys}\Tasks\') + OldTask) then
   begin
-    Sleep(1000);
-    I := I + 1;
+    TaskPaused := Run('schtasks.exe', '/Change /TN "' + OldTask + '" /DISABLE') = 0;
+    for I := 1 to 30 do
+    begin
+      if Run('cmd.exe', '/C tasklist.exe /FI "IMAGENAME eq systemkillswitch.exe" | find.exe /I "systemkillswitch.exe"') <> 0 then
+        break;
+      Sleep(1000);
+    end;
   end;
-  if I = 30 then
-    KillCore;
-  KillWindow;
-  Sleep(500);
+  if not Updating then
+  begin
+    KillWindow;
+    Sleep(500);
+  end;
+  Moved := TStringList.Create;
+  MoveAside('systemkillswitch.exe');
+  MoveAside('systemkillswitch-app.exe');
+end;
+
+// Служба добавляется один раз, здесь. Программа её не создаёт и не меняет.
+function AddService: Boolean;
+begin
+  if not ServiceExists then
+  begin
+    Run('sc.exe', 'create ' + Service + ' binPath= "\"' + ExpandConstant('{app}\systemkillswitch.exe') + '\" service"' +
+      ' start= auto depend= BFE DisplayName= "System Kill Switch"');
+    Run('sc.exe', 'description ' + Service + ' "Не выпускает интернет мимо VPN, когда защита включена. Остановите службу, чтобы вернуть обычный интернет."');
+    Run('sc.exe', 'failure ' + Service + ' reset= 3600 actions= restart/1000/restart/5000/restart/30000');
+  end
+  else
+    Run('sc.exe', 'config ' + Service + ' start= auto');
+  Result := ServiceExists;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Ready: String;
+  I, Code: Integer;
 begin
   if CurStep <> ssPostInstall then
     exit;
-  // Регистрирует службу (задание SYSTEM каждую минуту) и убирает службу прежней версии.
-  if Run(ExpandConstant('{app}\systemkillswitch.exe'), 'setup-updates') = 0 then
+  Finished := True;
+  if ServiceExists then
   begin
-    ServicePaused := False;
-    Tasks('/Run /TN "' + RefreshTask + '"');
-  end
-  else
-  begin
-    ServiceFailed := True;
-    SuppressibleMsgBox('Не удалось запустить службу System Kill Switch. Запустите установщик ещё раз.', mbError, MB_OK, IDOK);
+    // Пока служба перезапускается, правила держит временный процесс новой версии.
+    Ready := ExpandConstant('{tmp}\ready');
+    if Exec(ExpandConstant('{app}\systemkillswitch.exe'), 'bridge "' + Ready + '"', '', SW_HIDE, ewNoWait, Code) then
+      for I := 1 to 100 do
+      begin
+        if FileExists(Ready) then
+          break;
+        Sleep(100);
+      end;
+    StopService;
   end;
+  if AddService then
+    Run('net.exe', 'start ' + Service);
+  ServiceFailed := Run('cmd.exe', '/C sc.exe query ' + Service + ' | find "RUNNING"') <> 0;
+  // Задание прежней версии больше не нужно. Её правила служба сняла сама, когда поставила свои.
+  DeleteTask(OldTask);
+  if ServiceFailed then
+    SuppressibleMsgBox('Не удалось запустить службу System Kill Switch. Запустите установщик ещё раз.', mbError, MB_OK, IDOK);
 end;
 
 procedure DeinitializeSetup;
+var
+  I: Integer;
 begin
-  if ServicePaused then
-    Tasks('/Change /TN "' + RefreshTask + '" /ENABLE');
+  if (Moved = nil) or Finished then
+    exit;
+  if TaskPaused then
+    Run('schtasks.exe', '/Change /TN "' + OldTask + '" /ENABLE');
+  // Установку прервали: прежние файлы на место.
+  for I := 0 to Moved.Count - 1 do
+    if not FileExists(Moved[I]) then
+      RenameFile(Moved[I] + '.old', Moved[I]);
 end;
 
 function GetCustomSetupExitCode: Integer;
@@ -170,9 +251,10 @@ end;
 
 // ---------- Удаление ----------
 // Ни один шаг не запускает файлы программы: удаление работает, даже если они испорчены или пропали.
+// Правила живут только вместе со службой: служба остановлена, и Windows сама их убрала.
 
-// Правила читаются прямо из реестра брандмауэра, без внешних программ.
-function OurRules(Names: TStrings): Integer;
+// Правила версий до 1.0.5 лежат в брандмауэре Windows.
+function OldRules(Names: TStrings): Integer;
 var
   Values: TArrayOfString;
   I, P: Integer;
@@ -197,93 +279,38 @@ begin
   end;
 end;
 
-function RulesLeft: Integer;
+procedure RemoveOldRules;
 var
   Names: TStringList;
+  I: Integer;
 begin
   Names := TStringList.Create;
   try
-    Result := OurRules(Names);
+    if OldRules(Names) > 0 then
+      for I := 0 to Names.Count - 1 do
+        Run('netsh.exe', 'advfirewall firewall delete rule name="' + Names[I] + '" dir=out');
   finally
     Names.Free;
   end;
-end;
-
-function RemoveRules: Boolean;
-var
-  Names: TStringList;
-  Attempt, I: Integer;
-begin
-  Result := False;
-  for Attempt := 1 to 5 do
-  begin
-    PowerShell('Get-NetFirewallRule -Group ' + Groups + ' -ErrorAction SilentlyContinue | Remove-NetFirewallRule');
-    Names := TStringList.Create;
-    try
-      // PowerShell не сработал: тот же результат через netsh.
-      if OurRules(Names) > 0 then
-        for I := 0 to Names.Count - 1 do
-          Run(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="' + Names[I] + '" dir=out');
-    finally
-      Names.Free;
-    end;
-    if RulesLeft = 0 then
-    begin
-      Result := True;
-      exit;
-    end;
-    Sleep(1000);
-  end;
-end;
-
-// Страховка на случай, если удаление прервут или выключат компьютер: задание Windows каждую минуту,
-// в том числе после перезагрузки, снимает правила и удаляет само себя.
-procedure ScheduleCleanup;
-var
-  Script, FileName: String;
-begin
-  Script :=
-    'schtasks.exe /Delete /F /TN ''' + RefreshTask + '''; schtasks.exe /Delete /F /TN ''' + LegacyTask + '''; ' +
-    'Get-NetFirewallRule -Group ' + Groups + ' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; ' +
-    'if (-not (Get-NetFirewallRule -Group ' + Groups + ' -ErrorAction SilentlyContinue)) { ' +
-    'foreach ($f in ''config.json'',''status.json'') { Remove-Item -LiteralPath ($env:ProgramData + ''\System Kill Switch\'' + $f) -Force -ErrorAction SilentlyContinue }; ' +
-    'schtasks.exe /Delete /F /TN ''' + CleanupTask + ''' }';
-  FileName := ExpandConstant('{tmp}\cleanup.xml');
-  SaveStringToFile(FileName,
-    '<?xml version="1.0"?>' +
-    '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers>' +
-    '<BootTrigger><Repetition><Interval>PT1M</Interval></Repetition><Enabled>true</Enabled></BootTrigger>' +
-    '<TimeTrigger><Repetition><Interval>PT1M</Interval></Repetition><StartBoundary>2026-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger>' +
-    '</Triggers><Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>' +
-    '<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>' +
-    '<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled></Settings>' +
-    '<Actions Context="Author"><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
-    Script + '"</Arguments></Exec></Actions></Task>', False);
-  Tasks('/Create /F /TN "' + CleanupTask + '" /XML "' + FileName + '"');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    // Порядок важен: страховка, служба (иначе вернёт правила), правила и только потом файлы.
-    ScheduleCleanup;
-    DeleteTask(RefreshTask);
+    // Сначала служба: прерванное удаление оставит компьютер с обычным интернетом.
+    if ServiceExists then
+      Run('sc.exe', 'config ' + Service + ' start= disabled');
+    StopService;
+    if ServiceExists then
+      Run('sc.exe', 'delete ' + Service);
+    DeleteTask(OldTask);
     DeleteTask(LegacyTask);
-    KillCore;
+    DeleteTask(CleanupTask);
     KillWindow;
-    if not RemoveRules then
-    begin
-      SuppressibleMsgBox('Не удалось снять правила брандмауэра, поэтому программа не удалена. ' +
-        'Windows повторит попытку в течение минуты. Затем запустите удаление ещё раз.', mbError, MB_OK, IDOK);
-      Abort;
-    end;
+    RemoveOldRules;
     Sleep(500);
   end;
   if CurUninstallStep = usPostUninstall then
-  begin
     DelTree(ExpandConstant('{commonappdata}\System Kill Switch'), True, True, True);
-    if (RulesLeft = 0) or RemoveRules then
-      DeleteTask(CleanupTask);
-  end;
 end;

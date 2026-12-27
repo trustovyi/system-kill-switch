@@ -103,7 +103,7 @@ func TestGenerators(t *testing.T) {
 	if !strings.HasSuffix(pf, "block return out quick all\n") {
 		t.Error("pf: missing final block rule")
 	}
-	if s := GenWinOn(p); !strings.Contains(s, "'0.0.0.0-203.0.113.9','203.0.113.11-255.255.255.254'") {
+	if s := GenWin(p); !strings.Contains(s, "0.0.0.0-203.0.113.9\n203.0.113.11-255.255.255.254\n") {
 		t.Error(s)
 	}
 }
@@ -204,10 +204,6 @@ func TestDirectCountries(t *testing.T) {
 	}
 	if !strings.Contains(GenPf(p), `table <systemkillswitch_direct> persist file "/x/direct.txt"`) {
 		t.Error("pf: нет таблицы")
-	}
-	win := GenWinOn(p)
-	if n := strings.Count(win, "New-NetFirewallRule"); n < 5 {
-		t.Errorf("windows: ожидаю разбивку на несколько правил, получил %d", n)
 	}
 	// проверка Windows-логики: сервер и сети стран не попадают в блок
 	var txt []string

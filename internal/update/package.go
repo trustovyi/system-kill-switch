@@ -53,12 +53,7 @@ func PackageName(platform, arch string) string {
 	case "darwin":
 		return "System-Kill-Switch-macos.dmg"
 	case "windows":
-		if arch == "amd64" {
-			return "System-Kill-Switch-windows-x64.zip"
-		}
-		if arch == "arm64" {
-			return "System-Kill-Switch-windows-arm64.zip"
-		}
+		return "System-Kill-Switch-Setup.exe" // one file for x64 and ARM64
 	case "linux":
 		if arch == "amd64" {
 			return "System-Kill-Switch-linux-x64.tar.gz"
@@ -144,4 +139,12 @@ func Verify(raw, signature []byte, key ed25519.PublicKey, current, name string) 
 		return "", "", false
 	}
 	return m.Version, strings.ToLower(sum), true
+}
+
+// Manifest: Windows has its own list, so a release for one system does not disturb the others.
+func Manifest(base, platform string) string {
+	if platform == "windows" {
+		return base + "/download/windows/manifest.json"
+	}
+	return base + "/latest/download/manifest.json"
 }

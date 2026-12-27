@@ -72,7 +72,7 @@ func TestTwoIndependentSignatures(t *testing.T) {
 			}))
 			defer srv.Close()
 			dir := t.TempDir()
-			job := Job{srv.URL, "0.8.6", "file.zip", dir, pub, func(v, h string) error { return Confirm(srv.URL, geoip.Keys{server}, v, h) }, func(file, v string, commit func() error) error {
+			job := Job{"darwin", srv.URL, "0.8.6", "file.zip", dir, pub, func(v, h string) error { return Confirm(srv.URL, geoip.Keys{server}, v, h) }, func(file, v string, commit func() error) error {
 				if tc == "disk" {
 					return os.ErrPermission
 				}

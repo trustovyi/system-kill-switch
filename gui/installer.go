@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	installerURL  = update.Base + "/latest/download/System-Kill-Switch-Setup.exe"
+	installerURL  = update.Base + "/download/windows/System-Kill-Switch-Setup.exe"
 	installerText = "Теперь программа ставится установщиком: скачайте один файл и запустите его.\nКлюч, настройки и включённая защита сохранятся."
 	installerHint = "Чтобы включить защиту, установите программу: скачайте установщик."
 )
