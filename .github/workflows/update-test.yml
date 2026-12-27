@@ -246,6 +246,18 @@ jobs:
         if: always()
         with: { name: "installer-screens-${{ matrix.runner }}", path: screens }
 
+  linux-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24.x' }
+      - run: |
+          go test . && CGO_ENABLED=0 go build -o /tmp/systemkillswitch .
+          bash scripts/test-linux.sh /tmp/systemkillswitch
+
   macos-regression:
     runs-on: macos-latest
     timeout-minutes: 20
