@@ -15,7 +15,7 @@ closed() { ! curl -s -m 4 -o /dev/null http://1.1.1.1/; }
 swiftc -O scripts/webkit-flow.swift -o /tmp/web
 sudo pfctl -d 2>/dev/null || true
 echo '== Старые соединения'
-since=$(date '+%Y-%m-%d %H:%M:%S'); /tmp/web > /tmp/web.log 2>&1 & web=$!
+/tmp/web > /tmp/web.log 2>&1 & web=$!
 python3 - <<'P' & old=$!
 import socket,sys,time,os
 q=b'\x12\x34\x01\0\0\x01\0\0\0\0\0\0\x07example\x03com\0\0\x01\0\x01'
@@ -30,7 +30,6 @@ a,b=ask(t,http),ask(u,q); print('  старое TCP живо:',a,', старое
 P
 sleep 9; [ -e /tmp/ready ] || fail 'нет соединений до защиты'
 grep -q 'ok http=http/3' /tmp/web.log || { tail -5 /tmp/web.log; fail 'WebKit не открыл HTTP/3'; }
-sudo log show --start "$since" --info --debug --predicate 'process CONTAINS "WebKit.Networking" AND eventMessage CONTAINS "-flow"' 2>/dev/null | grep -oE '(channel|socket)-flow' | sort | uniq -c || true
 sudo "$core" on --server "$allow"; on=$(date +%s); touch /tmp/on
 wait $old || fail 'старое соединение живо'; ok 'старые TCP и UDP оборваны'
 sleep 4; kill $web; tail -8 /tmp/web.log
