@@ -44,8 +44,8 @@ func backendOn(p Plan) error {
 	}
 	return ps(GenWinOn(p))
 }
-func backendOff() error      { return ps(GenWinOff()) }
-func backendActive() bool    { return ps(GenWinActive()) == nil }
+func backendOff() error   { return ps(GenWinOff()) }
+func backendActive() bool { return ps(GenWinActive()) == nil }
 
 func isAdmin() bool {
 	return exec.Command("net", "session").Run() == nil

@@ -75,5 +75,5 @@ func readDirect(ccs []string) ([]netip.Prefix, string, error) {
 		}
 		all = append(all, lists[cc]...)
 	}
-	return mergePrefixes(all), b.Version, nil
+	return without(mergePrefixes(all), googleCache), b.Version, nil
 }
