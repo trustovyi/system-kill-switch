@@ -63,10 +63,19 @@ func verifyRules(applied, direct []netip.Prefix) []Check {
 		if goos() == "darwin" {
 			pfAllowed, _ = pfAllowedPrefixes(text, nil)
 		}
+		var nftAllowed []ipRange
+		if goos() == "linux" {
+			nftAllowed = nftRanges(text)
+		}
 		for _, p := range applied {
-			allowed := containsToken(text, fmtPrefix(p))
-			if goos() == "darwin" {
+			var allowed bool
+			switch goos() {
+			case "darwin":
 				allowed = prefixAllowed(p, pfAllowed)
+			case "linux":
+				allowed = covered(nftAllowed, p)
+			default:
+				allowed = containsToken(text, fmtPrefix(p))
 			}
 			if !allowed {
 				missing = append(missing, fmtPrefix(p))
@@ -191,6 +200,31 @@ func parseWinRanges(text string) []ipRange {
 		return out[i].hi.Less(out[j].hi)
 	})
 	return slices.Compact(out)
+}
+
+// nftRanges: addresses the output chain lets through. nft joins neighbours, 1.2.3.4 and 1.2.3.5 come back as 1.2.3.4/31.
+func nftRanges(text string) []ipRange {
+	if i := strings.Index(text, "chain output"); i >= 0 {
+		text = text[i:]
+	}
+	var out []ipRange
+	for _, r := range parseWinRanges(strings.NewReplacer(",", " ", "{", " ", "}", " ").Replace(text)) {
+		if n := len(out); n > 0 && out[n-1].hi.BitLen() == r.lo.BitLen() && (!out[n-1].hi.Less(r.lo) || out[n-1].hi.Next() == r.lo) {
+			if out[n-1].hi.Less(r.hi) {
+				out[n-1].hi = r.hi
+			}
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// covered: one range of the sorted joined list holds the whole network.
+func covered(rs []ipRange, p netip.Prefix) bool {
+	r := prefixRange(p)
+	i := sort.Search(len(rs), func(i int) bool { return !rs[i].hi.Less(r.hi) })
+	return i < len(rs) && !r.lo.Less(rs[i].lo)
 }
 
 // hits: some range of the sorted list covers a part of p. This runs every minute over thousands of networks.
