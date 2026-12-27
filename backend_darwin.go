@@ -5,7 +5,6 @@ package main
 import (
 	"fmt"
 	"github.com/trustovyi/system-kill-switch/internal/boot"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,52 +69,6 @@ func backendOn(p Plan) error {
 // saved before the restart no longer holds it on, so the file alone proves nothing.
 func pfNeedsEnable(token os.FileInfo, err error, bootTime int64, info string) bool {
 	return err != nil || token.ModTime().Unix() < bootTime || !strings.Contains(info, "Status: Enabled")
-}
-
-// cutOldConnections restarts the network adapters that have an address. Connections that Safari and
-// other system programs opened before the protection can bypass pf (macOS sends them past the filter),
-// so flushing the states is not enough. The network is back in a few seconds.
-func cutOldConnections() {
-	for _, name := range physicalAdapters() {
-		_ = exec.Command("/sbin/ifconfig", name, "down").Run()
-		// Never leave the computer without the adapter.
-		for i := 0; i < 5; i++ {
-			if exec.Command("/sbin/ifconfig", name, "up").Run() == nil {
-				break
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-	}
-}
-
-func physicalAdapters() []string {
-	all, err := net.Interfaces()
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, i := range all {
-		addrs, _ := i.Addrs()
-		if adapterToRestart(i, addrs) {
-			names = append(names, i.Name)
-		}
-	}
-	return names
-}
-
-var enRe = regexp.MustCompile(`^en[0-9]+$`)
-
-// adapterToRestart: Ethernet, Wi-Fi and USB adapters with a routable address. Tunnels and bridges stay.
-func adapterToRestart(i net.Interface, addrs []net.Addr) bool {
-	if !enRe.MatchString(i.Name) || i.Flags&net.FlagUp == 0 {
-		return false
-	}
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
-			return true
-		}
-	}
-	return false
 }
 
 func backendOff() error {

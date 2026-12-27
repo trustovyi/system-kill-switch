@@ -220,6 +220,13 @@ Write-Output ('#wireless ' + @($raw -like '*|IFType=Wireless|*').Count)
 foreach ($a in %s) { if (-not @($raw -like ('*|IF=' + $a.InterfaceGuid + '|*')).Count) { Write-Output '#open' } }
 Write-Output ('#mark ' + @($r)[0].Description)
 Write-Output ('#now tap:' + (@(%s) -join ' '))
+$free = @(($r | Select-Object -First 1).Description -replace '^tap:' -split ' ')
+@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0', '0.0.0.0/1' -ErrorAction SilentlyContinue).ifIndex | Sort-Object -Unique |
+  ForEach-Object { Get-NetAdapter -IncludeHidden -InterfaceIndex $_ -ErrorAction SilentlyContinue } |
+  Where-Object { $_.InterfaceType -eq 6 -and -not $_.HardwareInterface -and $_.ComponentID -and $_.ComponentID -notmatch '^(ms_|vms_)' } |
+  Where-Object { -not @((Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress | Where-Object { $_ -in $free }).Count } |
+  ForEach-Object { Write-Output ('#closed ' + $_.Name) }
+exit 0
 `, winGroup, winGroup, winExtra, strings.TrimSpace(GenWinTap()))
 }
 

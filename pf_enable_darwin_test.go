@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,22 +33,6 @@ func TestPfNeedsEnable(t *testing.T) {
 	} {
 		if got := pfNeedsEnable(token, nil, c.boot, c.info); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
-		}
-	}
-}
-
-func TestAdaptersToRestart(t *testing.T) {
-	global := []net.Addr{&net.IPNet{IP: net.IPv4(192, 168, 1, 5), Mask: net.CIDRMask(24, 32)}}
-	local := []net.Addr{&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)}}
-	for _, c := range []struct {
-		name  string
-		flags net.Flags
-		addrs []net.Addr
-		want  bool
-	}{{"en0", net.FlagUp, global, true}, {"en7", net.FlagUp, global, true}, {"en0", 0, global, false}, {"en0", net.FlagUp, local, false},
-		{"utun4", net.FlagUp, global, false}, {"bridge100", net.FlagUp, global, false}, {"lo0", net.FlagUp, global, false}} {
-		if adapterToRestart(net.Interface{Name: c.name, Flags: c.flags}, c.addrs) != c.want {
-			t.Errorf("%+v", c)
 		}
 	}
 }

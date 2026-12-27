@@ -65,8 +65,10 @@ New-Loopback 'test-new'; Set-Path 'test-new' '10.81.0.2' '192.0.2.0/24'; Closed 
 Step 'Старый VPN получил другой адрес'
 Remove-NetIPAddress -InterfaceAlias 'test-tap' -AddressFamily IPv4 -Confirm:$false; Set-Path 'test-tap' '10.79.0.9' '198.19.0.0/16'
 Closed $tap 'до обновления правил закрыт и он'
+New-NetRoute -InterfaceAlias 'test-tap' -DestinationPrefix '0.0.0.0/0' -NextHop '0.0.0.0' -RouteMetric 9000 -PolicyStore ActiveStore | Out-Null
+& $Core status | Out-Null; Check ((State).closed_vpn -eq 'test-tap') 'окно назовёт закрытый VPN'
 Remove-Item "$data\refresh.try" -ErrorAction SilentlyContinue; & $Core scheduled | Out-Host
-Opened $tap 'служба увидела новый адрес'; Closed $loop 'остальное закрыто'
+Check (-not (State).closed_vpn) 'закрытых VPN нет'; Opened $tap 'служба увидела новый адрес'; Closed $loop 'остальное закрыто'
 
 Step 'Правила пропали: служба возвращает их сама'
 Enable-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue | Out-Null

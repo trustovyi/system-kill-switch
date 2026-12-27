@@ -115,3 +115,19 @@ func TestSlowStart(t *testing.T) {
 		t.Fatal("still waiting")
 	}
 }
+
+// The protection is on but closes another VPN: the window names it.
+func TestClosedVPNIsNamed(t *testing.T) {
+	st := Status{Enabled: true, Active: true, ClosedVPN: "Старый VPN", Checks: []Check{{Name: "Правила загружены в файрвол", OK: true}}}
+	u := activeWindow(t, &st, nil)
+	u.st = st
+	u.render()
+	if u.title.Text != "Защита включена" || !strings.Contains(u.errLabel.Text, "Защита закрыла VPN «Старый VPN»") || !u.errLabel.Visible() {
+		t.Fatalf("%q %q", u.title.Text, u.errLabel.Text)
+	}
+	u.st.ClosedVPN = ""
+	u.render()
+	if u.errLabel.Text != "" {
+		t.Fatal(u.errLabel.Text)
+	}
+}

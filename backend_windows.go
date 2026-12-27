@@ -87,9 +87,6 @@ func backendRules() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("правил System Kill Switch в брандмауэре нет")
 	}
-	tunnelMoved = winTapMoved(out)
+	tunnelMoved, closedVPN = winTapMoved(out), winMark(out, "#closed ")
 	return out, nil
 }
-
-// Windows closes open TCP and UDP connections itself when a blocking rule appears, see scripts/test-windows-adapters.ps1.
-func cutOldConnections() {}

@@ -297,7 +297,6 @@ var (
 	verifyRulesFn      = verifyRules
 	installSchedulerFn = installScheduler
 	saveConfigFn       = saveConfig
-	cutOldFn           = cutOldConnections
 )
 
 func applyProtection(p Plan) error {
@@ -335,12 +334,8 @@ func turnOn(cfg Config) error {
 		return err
 	}
 	defer lockRules()()
-	fresh := !backendActiveFn()
 	if err := applyProtection(p); err != nil {
 		return err
-	}
-	if fresh {
-		cutOldFn()
 	}
 	cfg.Enabled = true
 	cfg.GeoVersion = p.GeoVersion

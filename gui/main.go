@@ -76,6 +76,7 @@ type Status struct {
 	AllowLAN    bool          `json:"allow_lan"`
 	LastError   string        `json:"last_error"`
 	Reason      string        `json:"reason"`
+	ClosedVPN   string        `json:"closed_vpn"`
 	Updated     string        `json:"updated"`
 	Checks      []Check       `json:"checks"`
 	Entries     []EntryStatus `json:"entries"`
@@ -696,6 +697,8 @@ func (u *ui) render() {
 		errText = strings.TrimSpace(errText + "\n" + u.coreError)
 	} else if u.st.LastError != "" && !u.st.Active && u.st.Enabled && licensed && status == license.Active && !u.busy {
 		errText = strings.TrimSpace(errText + "\n" + reasonText(u.st.Reason))
+	} else if u.st.working() && u.st.ClosedVPN != "" {
+		errText = strings.TrimSpace(errText + "\n" + closedVPNText(u.st.ClosedVPN))
 	}
 	switch u.licenseError {
 	case license.ErrInactive.Error(), "VPN на паузе. Включите его в боте.":

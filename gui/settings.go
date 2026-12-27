@@ -466,6 +466,14 @@ func (u *ui) checkSwitchedOn(err error, out string) {
 
 const coreFailed = "Ядро не завершило операцию"
 
+// closedVPNText: the protection works, but it does not let this VPN through.
+func closedVPNText(name string) string {
+	if r := []rune(name); len(r) > 30 {
+		name = string(r[:30]) + "…"
+	}
+	return "Защита закрыла VPN «" + name + "».\nПодключайтесь через Happ или INCY"
+}
+
 // reasonText is what a person can do about it. The codes come from the core, see failReason there.
 func reasonText(code string) string {
 	switch code {

@@ -27,6 +27,7 @@ type Status struct {
 	AllowLAN    bool          `json:"allow_lan"`
 	LastError   string        `json:"last_error"`
 	Reason      string        `json:"reason,omitempty"` // why the protection did not switch on, see failReason
+	ClosedVPN   string        `json:"closed_vpn,omitempty"`
 	Checks      []Check       `json:"checks,omitempty"`
 	Direct      []string      `json:"direct,omitempty"`
 	SendHWID    bool          `json:"send_hwid,omitempty"`
@@ -60,6 +61,7 @@ func writeStatus(errMsg string) {
 	st.DirectNets = len(direct)
 	if st.Active {
 		st.Checks = verifyRules(parsePrefixes(cfg.Applied), direct)
+		st.ClosedVPN = closedVPN
 	}
 	if u, err := url.Parse(cfg.Subscription); err == nil && cfg.Subscription != "" {
 		st.SubHost = u.Host

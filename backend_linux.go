@@ -82,6 +82,3 @@ func backendRules() (string, error) {
 	}
 	return string(out), nil
 }
-
-// The nftables chain checks every packet, open connections stop at once, see scripts/test-linux.sh.
-func cutOldConnections() {}

@@ -85,32 +85,6 @@ func TestOffDuringRefreshStaysOff(t *testing.T) {
 	f.want(t, "switched off", false, false, "network", "off")
 }
 
-// Old connections are cut once, when a person switches the protection on, never by the service.
-func TestOldConnectionsCutOnce(t *testing.T) {
-	f := &fakeFirewall{cfg: saved()}
-	f.install(t, func() error { return nil })
-	cuts, sched, clean := 0, installSchedulerFn, cleanupLegacyFn
-	cutOldFn, installSchedulerFn, cleanupLegacyFn = func() {
-		if !f.active {
-			t.Fatal("cut before the rules")
-		}
-		cuts++
-	}, func() error { return nil }, nil
-	defer func() { cutOldFn, installSchedulerFn, cleanupLegacyFn = func() {}, sched, clean }()
-	for range 2 {
-		if err := turnOn(f.cfg); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.active = false
-	if err := refreshReady(f.cfg); err != nil {
-		t.Fatal(err)
-	}
-	if cuts != 1 {
-		t.Fatalf("cut %d times", cuts)
-	}
-}
-
 func TestFailedOffKeepsSetting(t *testing.T) {
 	f := &fakeFirewall{cfg: saved(), active: true}
 	f.install(t, nil)
