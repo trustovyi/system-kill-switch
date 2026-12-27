@@ -35,7 +35,13 @@ xattr -dr com.apple.quarantine "/Applications/System Kill Switch.app"
 
 ### Windows
 
-Версия для Windows готовится. Файлы для Windows из прежних релизов не устанавливайте.
+[Скачать установщик для Windows](https://github.com/trustovyi/system-kill-switch/releases/download/windows/System-Kill-Switch-Setup.exe)
+
+Подходит для Windows 10 и 11, x64 и ARM64. Если появится окно SmartScreen, нажмите «Подробнее» → «Выполнить в любом случае».
+
+- Старую версию удалять не нужно, запустите установщик поверх.
+- Первые несколько секунд после загрузки Windows защита ещё не работает.
+- Если пропал интернет, откройте в «Пуске» ярлык «Вернуть интернет» от имени администратора.
 
 ### Linux
 
