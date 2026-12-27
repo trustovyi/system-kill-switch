@@ -35,17 +35,7 @@ xattr -dr com.apple.quarantine "/Applications/System Kill Switch.app"
 
 ### Windows
 
-Выберите ZIP по типу процессора. Его можно посмотреть в разделе **Параметры → Система → О системе → Тип системы**.
-
-- [Windows x64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.5/System-Kill-Switch-windows-x64.zip) — большинство компьютеров с Intel или AMD.
-- [Windows ARM64](https://github.com/trustovyi/system-kill-switch/releases/download/v1.0.5/System-Kill-Switch-windows-arm64.zip) — компьютеры с процессором ARM, в том числе Snapdragon, и Windows 11 ARM в UTM.
-
-1. Нажмите на ZIP правой кнопкой и выберите **«Извлечь всё»**.
-2. Скопируйте папку `System Kill Switch` из распакованного архива в `C:\Program Files`. Windows попросит разрешение администратора. Из другой папки защита не включится.
-3. Запустите `C:\Program Files\System Kill Switch\systemkillswitch-app.exe`. Если SmartScreen предупредит о запуске, проверьте источник файла. Для программы из официального релиза выберите **«Подробнее» → «Выполнить в любом случае»**.
-4. Активируйте ключ и нажмите **«Включить»**. Подтвердите запрос Windows. Ярлык появится в меню «Пуск».
-
-[Инструкция для Windows](https://telegra.ph/System-Kill-Switch-dlya-Windows-12-21)
+Версия для Windows готовится. Файлы для Windows из прежних релизов не устанавливайте.
 
 ### Linux
 
