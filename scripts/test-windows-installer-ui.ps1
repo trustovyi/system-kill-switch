@@ -41,7 +41,7 @@ function Drive([string]$what, [scriptblock]$done, [int]$seconds) {
       if ($text -eq $last) { continue }
       $last = $text; [void][Ui]::SetForegroundWindow($w.H); Start-Sleep -Milliseconds 700
       Write-Host "[$($w.Text)] $text"; Shot $what
-      $b = $kids | Where-Object { $_.On -and $_.Class -match 'Button' -and $_.Text -match '^&?(Далее|Установить|Завершить|Да|ОК|OK)\b' } | Select-Object -First 1
+      $b = $kids | Where-Object { $_.On -and $_.Class -match 'Button' -and $_.Text -match '^&?(Далее|Установить|Завершить|Да|Yes|ОК|OK)\b' } | Select-Object -First 1
       if ($b) { Write-Host "  нажимаю «$($b.Text)»"; [Ui]::Click($b.H) }
     }
     Start-Sleep -Milliseconds 300

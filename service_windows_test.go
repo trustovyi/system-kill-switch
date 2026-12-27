@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -214,12 +215,10 @@ func TestWindowsDownloadsEnableFlow(t *testing.T) {
 		t.Fatalf("srcCore %s --version: err=%v out=%q want=%q", srcCore, err, strings.TrimSpace(string(out)), version)
 	}
 
-	// Azure runners expose an SR-IOV VF as Physical without a TCP/IP interface,
-	// so apply a real scoped SystemKillSwitch firewall rule blocking only 192.0.2.1.
+	// Real rules, but only 192.0.2.1 is closed: the runner needs its own network.
 	prevOn, prevExe := applyBackendOn, currentExePath
 	applyBackendOn = func(Plan) error {
-		return ps(`Get-NetFirewallRule -Group 'SystemKillSwitch' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName 'SystemKillSwitch: block IPv4 outside VPN #1' -Group 'SystemKillSwitch' -Direction Outbound -Action Block -RemoteAddress '192.0.2.1' | Out-Null`)
+		return backendOn(onlyExample())
 	}
 	currentExePath = func() string { return srcCore }
 	defer func() {
@@ -377,8 +376,7 @@ func TestWindowsMigrateFromLegacyVpnlock090(t *testing.T) {
 	appliedAt = 0
 	var overlapVerified bool
 	applyBackendOn = func(Plan) error {
-		return ps(`Get-NetFirewallRule -Group 'SystemKillSwitch' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName 'SystemKillSwitch: block IPv4 outside VPN #1' -Group 'SystemKillSwitch' -Direction Outbound -Action Block -RemoteAddress '192.0.2.1' | Out-Null`)
+		return backendOn(onlyExample())
 	}
 	currentExePath = func() string { return srcCore }
 	cleanupLegacyFn = func() {
@@ -469,4 +467,9 @@ func TestInstalledUpdate(t *testing.T) {
 	if err := checkCore(filepath.Join(programDir(), "systemkillswitch.exe"), next); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func onlyExample() Plan {
+	holes := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}
+	return Plan{Servers: append(cut(netip.MustParsePrefix("0.0.0.0/0"), holes), netip.MustParsePrefix("::/0"))}
 }

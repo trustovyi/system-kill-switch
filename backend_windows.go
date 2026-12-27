@@ -90,3 +90,6 @@ func backendRules() (string, error) {
 	tunnelMoved = winTapMoved(out)
 	return out, nil
 }
+
+// Windows closes open TCP and UDP connections itself when a blocking rule appears, see scripts/test-windows-adapters.ps1.
+func cutOldConnections() {}
