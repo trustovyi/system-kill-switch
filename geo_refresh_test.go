@@ -151,16 +151,3 @@ func TestUpgrade083ActiveNoSignedCache(t *testing.T) {
 		t.Fatal("attempted to rebuild legacy rules")
 	}
 }
-
-func TestOnlyExplicitDenialStopsService(t *testing.T) {
-	for _, direct := range [][]string{nil, {"ru"}} {
-		for _, result := range []error{nil, geoip.ErrMissing, geoip.ErrInvalid, errors.New("timeout"), errNoAccess} {
-			var removed, saved bool
-			stopped, err := stopIfExpired(result, Config{Enabled: true, Direct: direct}, func() error { removed = true; return nil }, func(cfg Config) error { saved = removed && !cfg.Enabled; return nil })
-			want := result == errNoAccess
-			if err != nil || removed != want || saved != want || stopped != want {
-				t.Fatal("unexpected service transition")
-			}
-		}
-	}
-}

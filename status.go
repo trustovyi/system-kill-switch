@@ -26,6 +26,7 @@ type Status struct {
 	SubUpdated  string        `json:"sub_updated"`
 	AllowLAN    bool          `json:"allow_lan"`
 	LastError   string        `json:"last_error"`
+	Reason      string        `json:"reason,omitempty"` // why the protection did not switch on, see failReason
 	Checks      []Check       `json:"checks,omitempty"`
 	Direct      []string      `json:"direct,omitempty"`
 	SendHWID    bool          `json:"send_hwid,omitempty"`
@@ -47,6 +48,7 @@ func writeStatus(errMsg string) {
 		SubUpdated:  cfg.SubUpdated,
 		AllowLAN:    cfg.AllowLAN,
 		LastError:   errMsg,
+		Reason:      failReason(errMsg),
 		Updated:     time.Now().Format("2006-01-02 15:04:05"),
 		CheckedAt:   time.Now().Unix(),
 	}

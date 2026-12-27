@@ -249,14 +249,23 @@ func TestActivateInactive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"code":"SUBSCRIPTION_INACTIVE","message":"ignored"}`))
-	}))
-	defer server.Close()
-	client := license.NewClient(server.URL, geoip.Keys{pub}, license.Device{ID: "fixture"}, server.Client().Transport)
-	_, err = client.Activate(context.Background(), mocklicense.Key)
-	if !errors.Is(err, license.ErrInactive) || err.Error() != "Подписка неактивна. Пополните баланс в боте." {
-		t.Fatal("expected inactive subscription message")
+	const standard = "Подписка неактивна. Пополните баланс в боте."
+	for message, want := range map[string]string{
+		"VPN на паузе. Включите его в боте.": "VPN на паузе. Включите его в боте.",
+		standard:                       standard,
+		"":                             standard,
+		"Откройте https://example.com": standard,
+		"<b>x</b>":                     standard,
+	} {
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": "SUBSCRIPTION_INACTIVE", "message": message})
+		}))
+		client := license.NewClient(server.URL, geoip.Keys{pub}, license.Device{ID: "fixture"}, server.Client().Transport)
+		_, err = client.Activate(context.Background(), mocklicense.Key)
+		server.Close()
+		if !errors.Is(err, license.ErrInactive) || err.Error() != want {
+			t.Fatalf("%q: %v", message, err)
+		}
 	}
 }

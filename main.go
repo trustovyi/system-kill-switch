@@ -4,12 +4,14 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -346,6 +348,7 @@ func turnOn(cfg Config) error {
 	if cs := verifyRulesFn(p.Servers, p.Direct); !allOK(cs) {
 		return fmt.Errorf("правила применились неправильно — %s", failedChecks(cs))
 	}
+	logEvent(configDir(), "защита включена")
 	fmt.Printf("✅ ВКЛЮЧЕНО: интернет только через VPN. Разрешено IP серверов: %d\n", len(p.Servers))
 	if p.AllowLAN {
 		fmt.Println("   Локальная сеть разрешена.")
@@ -370,16 +373,22 @@ func turnOn(cfg Config) error {
 }
 
 func turnOff() error {
-	appliedAt = 0
-	if err := backendOff(); err != nil {
+	// The decision is saved first: a refresh running right now must not bring the rules back.
+	cfg := loadConfigFn()
+	was := cfg.Enabled
+	cfg.Enabled = false
+	saveErr := saveConfigFn(cfg)
+	if err := backendOffFn(); err != nil {
+		cfg.Enabled = was
+		_ = saveConfigFn(cfg)
 		return err
 	}
-	cfg := loadConfig()
-	cfg.Enabled = false
-	_ = saveConfig(cfg)
-	if !installedBundle() {
-		_ = uninstallScheduler()
+	if saveErr != nil {
+		return saveErr
 	}
+	appliedAt = 0
+	logEvent(configDir(), "защита выключена командой человека")
+	uninstallTaskFn()
 	fmt.Println("⚪ ВЫКЛЮЧЕНО: интернет работает и без VPN.")
 	return nil
 }
@@ -406,53 +415,88 @@ func refreshExisting(cfg Config, path string, active func() bool, ready func(Con
 	return ready(cfg)
 }
 
-// Keep the scheduler installed. In particular, a systemd service must not stop itself.
-func stopIfExpired(result error, cfg Config, off func() error, save func(Config) error) (bool, error) {
-	if !cfg.Enabled || result != errNoAccess {
-		return false, nil
+// Steps of a refresh, replaced in tests.
+var (
+	loadConfigFn    = loadConfig
+	backendOffFn    = backendOff
+	refreshGeoFn    = func() error { return refreshGeo(geoFile(), geoBase, geoip.ServerKeys(), http.Client{}) }
+	refreshSubFn    = refreshSubscription
+	uninstallTaskFn = func() {
+		if !installedBundle() {
+			_ = uninstallScheduler()
+		}
 	}
-	if err := off(); err != nil {
-		return true, err
+)
+
+// restoreSaved puts the last rules back without the network: after a restart nothing may leave
+// the computer while the country list is being updated.
+func restoreSaved(cfg Config) error {
+	direct, version, err := readDirect(cfg.Direct)
+	if err != nil {
+		return err
 	}
-	cfg.Enabled = false
-	return true, save(cfg)
+	servers := parsePrefixes(cfg.Applied)
+	if len(servers) == 0 && len(direct) == 0 {
+		return fmt.Errorf("нет сохранённых правил")
+	}
+	return applyProtection(Plan{Servers: servers, AllowLAN: cfg.AllowLAN, ExtraIfces: cfg.ExtraIfces,
+		GeoVersion: version, Direct: direct, DirectFile: filepath.Join(geoDir(), "direct.txt")})
 }
 
+// Only a person switches the protection off. Nothing the server says removes the rules.
 func refreshReady(cfg Config) error {
 	ts := time.Now().Format("2006-01-02 15:04:05")
-	// Runs under the OS scheduler, independently of the window and auto-update setting.
-	err := refreshGeo(geoFile(), geoBase, geoip.ServerKeys(), http.Client{})
-	if stopped, stopErr := stopIfExpired(err, cfg, backendOff, saveConfig); stopped {
-		if stopErr == nil {
-			appliedAt = 0
-			writeStatus("")
+	if !backendActiveFn() {
+		if err := restoreSaved(cfg); err != nil {
+			fmt.Println(ts, "Сохранённые правила не вернулись:", err)
+		} else {
+			fmt.Println(ts, "Сохранённые правила возвращены")
 		}
-		return stopErr
 	}
-	if err != nil && len(cfg.Direct) > 0 {
+	// Runs under the OS scheduler, independently of the window and auto-update setting.
+	err := refreshGeoFn()
+	if errors.Is(err, errNoAccess) {
+		fmt.Println(ts, "Подписка неактивна. Защита остаётся включённой, выключить её можно в окне программы.")
+	} else if err != nil && len(cfg.Direct) > 0 {
 		fmt.Println(ts, "Сети стран не обновлены. Проверяю сохранённую копию.")
 	}
-	if err := refreshSubscription(&cfg); err != nil {
+	// The request takes up to 20 seconds. Settings changed meanwhile win over the ones read before it.
+	if cfg = loadConfigFn(); !cfg.Enabled {
+		return stillOff()
+	}
+	if err := refreshSubFn(&cfg); err != nil {
 		fmt.Println(ts, "подписка не обновлена:", err)
 	}
 	p, err := cfg.plan()
 	if err != nil {
 		return err
 	}
+	if !loadConfigFn().Enabled {
+		return stillOff()
+	}
 	if err := applyProtection(p); err != nil {
 		return err
+	}
+	if !loadConfigFn().Enabled {
+		return stillOff()
 	}
 	cfg.GeoVersion = p.GeoVersion
 	cfg.Applied = nil
 	for _, a := range p.Servers {
 		cfg.Applied = append(cfg.Applied, fmtPrefix(a))
 	}
-	_ = saveConfig(cfg)
-	if cs := verifyRules(p.Servers, p.Direct); !allOK(cs) {
+	_ = saveConfigFn(cfg)
+	if cs := verifyRulesFn(p.Servers, p.Direct); !allOK(cs) {
 		return fmt.Errorf("правила применились неправильно — %s", failedChecks(cs))
 	}
 	fmt.Printf("%s правила обновлены и проверены, IP серверов: %d\n", ts, len(p.Servers))
 	return nil
+}
+
+// stillOff: the person switched the protection off during a refresh. Rules put back meanwhile go away.
+func stillOff() error {
+	appliedAt = 0
+	return backendOffFn()
 }
 
 func printStatus(cfg Config) {

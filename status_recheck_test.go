@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLastErrorSurvivesRecheck(t *testing.T) {
@@ -40,5 +41,19 @@ func TestEveryRunRereadsRules(t *testing.T) {
 		if err != c.err || refreshed != c.refreshed || len(wrote) != 1 || wrote[0] != c.want {
 			t.Fatalf("%+v: err %v refreshed %d wrote %q", c, err, refreshed, wrote)
 		}
+	}
+}
+
+func TestMissingRulesComeBack(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	gone, there := func() bool { return false }, func() bool { return true }
+	if repairDue(dir, now, false, gone) || repairDue(dir, now, true, there) || !repairDue(dir, now, true, gone) {
+		t.Fatal("wrong moment")
+	}
+	_ = writePublic(dir, "refresh.try", nil)
+	now = time.Now().Add(time.Second)
+	if repairDue(dir, now, true, gone) || !repairDue(dir, now.Add(6*time.Minute), true, gone) {
+		t.Fatal("wrong pause after a failure")
 	}
 }

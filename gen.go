@@ -119,8 +119,11 @@ func GenPf(p Plan) string {
 
 // ---------------- Windows: Брандмауэр Windows ----------------
 // Блокирующие правила в Windows сильнее разрешающих, поэтому делаем
-// «запретить на физических адаптерах всё, КРОМЕ сервера VPN и локалки».
-// Туннельные адаптеры (WireGuard/Wintun/TAP) не физические — через них трафик идёт.
+// «запретить на обычных адаптерах всё, КРОМЕ сервера VPN и локалки».
+// Правило привязано к типу сети (Ethernet и Wi-Fi), а не к именам адаптеров: имя выключенного
+// адаптера Windows в правило не принимает, а включённый позже остался бы без защиты.
+// К типу Ethernet относятся и Bluetooth, USB-модемы, виртуальные адаптеры Hyper-V.
+// Туннели WireGuard, Wintun и подключения VPN Windows имеют другой тип, через них трафик идёт.
 
 const winGroup = "SystemKillSwitch"
 
@@ -136,6 +139,10 @@ func fmtRanges(rs []ipRange) string {
 	return strings.Join(s, ",")
 }
 
+// winExtra: физические адаптеры другого типа (встроенный сотовый модем). Типом их не закрыть,
+// поэтому закрываем по имени. Без TCP/IP адаптер в интернет не ходит, и правило Windows не примет.
+const winExtra = "@(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceType -notin 6,71 -and (Get-NetIPInterface -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue) })"
+
 func GenWinOn(p Plan) string {
 	allowed := p.allowedPrefixes()
 	v4 := complement(allowed, true)
@@ -143,25 +150,76 @@ func GenWinOn(p Plan) string {
 	var b strings.Builder
 	b.WriteString("$ErrorActionPreference = 'Stop'\n")
 	b.WriteString("$off = Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | ForEach-Object { $_.Name }\n")
-	b.WriteString("if ($off) { Write-Error (\"Брандмауэр Windows выключен для профилей: \" + ($off -join ', ') + \". Включите его.\") }\n")
-	b.WriteString("$phys = @(Get-NetAdapter -Physical | ForEach-Object { $_.Name })\n")
-	b.WriteString("if ($phys.Count -eq 0) { Write-Error 'Не найдено физических сетевых адаптеров' }\n")
+	b.WriteString("if ($off) { Write-Error (\"" + winFirewallOff + ": \" + ($off -join ', ')) }\n")
 	fmt.Fprintf(&b, "$old = @(Get-NetFirewallRule -Group '%s' -ErrorAction SilentlyContinue)\n", winGroup)
+	b.WriteString("$nets = @(@{ InterfaceType = 'Wired' }, @{ InterfaceType = 'Wireless' })\n")
+	b.WriteString("$extra = " + winExtra + "\n")
+	b.WriteString("if ($extra.Count) { $nets += @{ InterfaceAlias = @($extra | ForEach-Object { $_.Name }) } }\n")
 	// по 1000 диапазонов на правило — у брандмауэра Windows есть предел на размер одного правила
 	for _, fam := range []struct {
 		name string
 		rs   []ipRange
-	}{{"IPv4", v4}, {"IPv6", v6}} {
+		v4   bool
+	}{{"IPv4", v4, true}, {"IPv6", v6, false}} {
+		// Старые VPN (OpenVPN с TAP) выглядят как Ethernet: их адреса из запрета вычитаем.
+		local := ""
+		var tap []netip.Prefix
+		for _, a := range p.TapAddrs {
+			if a.Is4() == fam.v4 {
+				tap = append(tap, singlePrefix(a))
+			}
+		}
+		if len(tap) > 0 {
+			local = fmt.Sprintf("if ($net.InterfaceType -eq 'Wired') { $net.LocalAddress = @(%s) }; ", fmtRanges(complement(tap, fam.v4)))
+		}
 		for i := 0; i < len(fam.rs); i += 1000 {
 			j := i + 1000
 			if j > len(fam.rs) {
 				j = len(fam.rs)
 			}
-			fmt.Fprintf(&b, "New-NetFirewallRule -DisplayName 'System Kill Switch: block %s outside VPN #%d' -Group '%s' -Direction Outbound -Action Block -InterfaceAlias $phys -RemoteAddress @(%s) | Out-Null\n", fam.name, i/1000+1, winGroup, fmtRanges(fam.rs[i:j]))
+			fmt.Fprintf(&b, "foreach ($on in $nets) { $net = $on.Clone(); %sNew-NetFirewallRule -DisplayName 'System Kill Switch: block %s outside VPN #%d' -Description '%s' -Group '%s' -Direction Outbound -Action Block @net -RemoteAddress @(%s) | Out-Null }\n",
+				local, fam.name, i/1000+1, tapMark(p.TapAddrs), winGroup, fmtRanges(fam.rs[i:j]))
 		}
 	}
 	b.WriteString("if ($old.Count) { $old | Remove-NetFirewallRule }\n")
 	return b.String()
+}
+
+const winFirewallOff = "Брандмауэр Windows выключен для профилей"
+
+// tapMark goes into the description of the rules: which TAP addresses they were made for.
+func tapMark(addrs []netip.Addr) string {
+	s := make([]string, len(addrs))
+	for i, a := range addrs {
+		s[i] = a.String()
+	}
+	return "tap:" + strings.Join(s, " ")
+}
+
+// GenWinTap prints the addresses of TAP adapters, one per line, in a stable order.
+func GenWinTap() string {
+	return `Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceType -eq 6 -and -not $_.HardwareInterface -and $_.ComponentID -match '(^|\\)tap' } |
+  ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue } | ForEach-Object { ($_.IPAddress -split '%')[0] } |
+  Where-Object { $_ -notlike 'fe80:*' -and $_ -notlike '169.254.*' } | Sort-Object -Unique
+`
+}
+
+// GenWinRules prints the blocked ranges and which adapters they cover. The types come from the
+// registry: the cmdlets ask about each rule separately and are slow.
+func GenWinRules() string {
+	return fmt.Sprintf(`$r = Get-NetFirewallRule -Group '%s' -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' }
+if (-not $r) { exit 1 }
+$off = Get-NetFirewallProfile | Where-Object { -not $_.Enabled }
+if ($off) { Write-Output 'FIREWALL_OFF'; exit 2 }
+$r | Get-NetFirewallAddressFilter | ForEach-Object { $_.RemoteAddress }
+$key = Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
+$raw = @($key.GetValueNames() | ForEach-Object { $key.GetValue($_) } | Where-Object { $_ -like '*|EmbedCtxt=%s|*' -and $_ -like '*|Active=TRUE|*' })
+Write-Output ('#wired ' + @($raw -like '*|IFType=Lan|*').Count)
+Write-Output ('#wireless ' + @($raw -like '*|IFType=Wireless|*').Count)
+foreach ($a in %s) { if (-not @($raw -like ('*|IF=' + $a.InterfaceGuid + '|*')).Count) { Write-Output '#open' } }
+Write-Output ('#mark ' + @($r)[0].Description)
+Write-Output ('#now tap:' + (@(%s) -join ' '))
+`, winGroup, winGroup, winExtra, strings.TrimSpace(GenWinTap()))
 }
 
 func GenWinOff() string {

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,21 @@ var (
 	ErrAPI          = errors.New("Сервис активации вернул ошибку. Повторите позже")
 	ErrResponse     = errors.New("Не удалось прочитать ответ сервиса активации")
 )
+
+// inactiveError carries the server's words: a pause and an empty balance need different steps.
+type inactiveError string
+
+func (e inactiveError) Error() string   { return string(e) }
+func (inactiveError) Is(err error) bool { return err == ErrInactive }
+
+var plainText = regexp.MustCompile(`^[А-Яа-яЁёA-Za-z0-9 .,:!?«»()%—–-]{1,160}$`)
+
+func inactive(message string) error {
+	if message = strings.TrimSpace(message); !plainText.MatchString(message) || strings.Contains(message, "://") {
+		return ErrInactive
+	}
+	return inactiveError(message)
+}
 
 type Account struct {
 	Status    string `json:"status"`
@@ -298,10 +314,11 @@ func (c Client) post(ctx context.Context, action string, input, output any) erro
 		return ErrRevoked
 	case res.StatusCode == http.StatusForbidden && action == "activate":
 		var problem struct {
-			Code string `json:"code"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
 		}
 		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&problem) == nil && problem.Code == "SUBSCRIPTION_INACTIVE" {
-			return ErrInactive
+			return inactive(problem.Message)
 		}
 		return ErrAPI
 	case res.StatusCode == http.StatusConflict && action == "activate":

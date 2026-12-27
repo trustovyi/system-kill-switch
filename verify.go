@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"net/netip"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -45,13 +47,10 @@ func verifyRules(applied, direct []netip.Prefix) []Check {
 		} else {
 			checks = append(checks, Check{Name: "Блокировка трафика мимо VPN", OK: true})
 		}
+		checks = append(checks, verifyWinAdapters(text))
 		for _, p := range applied {
-			r := prefixRange(p)
-			for _, b := range blocked {
-				if !(r.hi.Less(b.lo) || b.hi.Less(r.lo)) {
-					missing = append(missing, fmtPrefix(p))
-					break
-				}
+			if hits(blocked, p) {
+				missing = append(missing, fmtPrefix(p))
 			}
 		}
 	} else {
@@ -184,7 +183,46 @@ func parseWinRanges(text string) []ipRange {
 			out = append(out, ipRange{a.Unmap(), a.Unmap()})
 		}
 	}
-	return out
+	// The same ranges come once for every kind of network.
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].lo != out[j].lo {
+			return out[i].lo.Less(out[j].lo)
+		}
+		return out[i].hi.Less(out[j].hi)
+	})
+	return slices.Compact(out)
+}
+
+// hits: some range of the sorted list covers a part of p. This runs every minute over thousands of networks.
+func hits(rs []ipRange, p netip.Prefix) bool {
+	r := prefixRange(p)
+	i := sort.Search(len(rs), func(i int) bool { return !rs[i].hi.Less(r.lo) })
+	return i < len(rs) && !r.hi.Less(rs[i].lo)
+}
+
+// verifyWinAdapters: the rules cover Ethernet, Wi-Fi and every other physical adapter present now.
+func verifyWinAdapters(text string) Check {
+	c := Check{Name: "Закрыты все сетевые адаптеры"}
+	wired, wireless := winMark(text, "#wired "), winMark(text, "#wireless ")
+	c.OK = wired != "" && wired != "0" && wired == wireless && !strings.Contains(text, "#open")
+	if !c.OK {
+		c.Detail = "защита закрывает не все сетевые адаптеры"
+	}
+	return c
+}
+
+// tunnelMoved: a TAP adapter got another address, the rules have to be made again to let it through.
+var tunnelMoved bool
+
+func winTapMoved(text string) bool { return winMark(text, "#mark ") != winMark(text, "#now ") }
+
+func winMark(text, name string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, name); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func allOK(cs []Check) bool {
@@ -210,12 +248,9 @@ func verifyDirectWindows(text string, direct []netip.Prefix) Check {
 	c := Check{Name: fmt.Sprintf("Страны напрямую (%d сетей)", len(direct)), OK: true}
 	blocked := parseWinRanges(text)
 	for _, p := range direct {
-		r := prefixRange(p)
-		for _, b := range blocked {
-			if !(r.hi.Less(b.lo) || b.hi.Less(r.lo)) {
-				c.OK, c.Detail = false, "заблокирована сеть "+fmtPrefix(p)
-				return c
-			}
+		if hits(blocked, p) {
+			c.OK, c.Detail = false, "заблокирована сеть "+fmtPrefix(p)
+			return c
 		}
 	}
 	return c

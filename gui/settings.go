@@ -423,6 +423,7 @@ func (u *ui) runCoreThen(message string, done func(), args ...string) {
 	}
 	u.busy = true
 	u.coreError = ""
+	u.notOn = false
 	u.coreMessage = message
 	u.render()
 	go func() {
@@ -432,6 +433,9 @@ func (u *ui) runCoreThen(message string, done func(), args ...string) {
 			u.st = u.status()
 			if err != nil && !((args[0] == "set" || args[0] == "setup-updates" || args[0] == "migrate-legacy") && isCancel(err, out)) {
 				u.coreError = coreOperationError(err, out)
+			}
+			if args[0] == "on" {
+				u.checkSwitchedOn(err, out)
 			}
 			u.render()
 			if err == nil && (args[0] == "on" || args[0] == "set" || args[0] == "setup-updates" || args[0] == "migrate-legacy") {
@@ -446,6 +450,49 @@ func (u *ui) runCoreThen(message string, done func(), args ...string) {
 	}()
 }
 
+// checkSwitchedOn: after "switch on" either the rules are confirmed or the window says that they are not and why.
+func (u *ui) checkSwitchedOn(err error, out string) {
+	if u.st.working() || isCancel(err, out) {
+		return
+	}
+	u.notOn = true
+	general := err == nil || u.coreError == coreFailed
+	if general && u.st.Reason != "" {
+		u.coreError = reasonText(u.st.Reason)
+	} else if err == nil {
+		u.coreError = reasonText("not_applied")
+	}
+}
+
+const coreFailed = "Ядро не завершило операцию"
+
+// reasonText is what a person can do about it. The codes come from the core, see failReason there.
+func reasonText(code string) string {
+	switch code {
+	case "firewall_off":
+		return "Брандмауэр Windows выключен.\nВключите его и попробуйте снова"
+	case "firewall_service":
+		return "Служба брандмауэра Windows не работает.\nПерезагрузите компьютер и попробуйте снова"
+	case "no_rights":
+		return "Не хватило прав администратора"
+	case "policy":
+		return "Изменение правил запрещено политикой компьютера.\nОбратитесь к его администратору"
+	case "no_nft":
+		return "Не хватает пакета nftables.\nУстановите его и попробуйте снова"
+	case "pf":
+		return "Сетевой фильтр macOS не принял правила.\nПерезагрузите Mac и попробуйте снова"
+	case "not_applied":
+		return "Система приняла не все правила.\nПопробуйте включить ещё раз"
+	case "no_list":
+		return "Нет списка российских сетей.\nПодключитесь к интернету и попробуйте снова"
+	case "no_servers":
+		return "Не удалось узнать адреса серверов VPN.\nПодключитесь к интернету и попробуйте снова"
+	case "no_powershell":
+		return "Windows не запустила PowerShell.\nПроверьте, не запрещает ли его антивирус"
+	}
+	return "Система не приняла правила.\nПопробуйте ещё раз или напишите в поддержку"
+}
+
 func coreOperationError(err error, out string) string {
 	if isCancel(err, out) {
 		return "Операция отменена"
@@ -457,7 +504,7 @@ func coreOperationError(err error, out string) string {
 	if strings.Contains(lower, "authentication agent") {
 		return "Системное окно запроса прав администратора недоступно"
 	}
-	return "Ядро не завершило операцию"
+	return coreFailed
 }
 
 func (a *advancedUI) confirmUnlink() {

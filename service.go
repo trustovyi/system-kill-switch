@@ -57,6 +57,29 @@ func refreshDue(dir string, now time.Time, bootTime int64) bool {
 	return err != nil || now.Sub(stamp.ModTime()) >= 30*time.Minute || now.Sub(stamp.ModTime()) < 0 || stamp.ModTime().Unix() < bootTime
 }
 
+// repairDue: the rules disappeared while the protection is on. They come back within a minute,
+// after a failed attempt within five.
+func repairDue(dir string, now time.Time, enabled bool, inPlace func() bool) bool {
+	if !enabled {
+		return false
+	}
+	if tried, err := os.Stat(filepath.Join(dir, "refresh.try")); err == nil {
+		if age := now.Sub(tried.ModTime()); age >= 0 && age < 5*time.Minute {
+			return false
+		}
+	}
+	if inPlace() {
+		return false
+	}
+	logEvent(dir, "правила в файрволе не те, ставлю заново")
+	return true
+}
+
+func rulesInPlace() bool {
+	cfg := loadConfig()
+	return allOK(verifyRules(parsePrefixes(cfg.Applied), mustDirect(cfg.Direct))) && !tunnelMoved
+}
+
 // refreshOrRecheck writes the status on every run: the window trusts only the rules
 // read from the firewall, never the remembered button.
 func refreshOrRecheck(dir string, due bool, refresh func() error, write func(string)) error {
@@ -82,7 +105,8 @@ func scheduled() error {
 	if err := ensureStatusDir(dir); err != nil {
 		return err
 	}
-	refreshErr := refreshOrRecheck(dir, refreshDue(dir, time.Now(), boot.Start()), refresh, writeStatus)
+	due := refreshDue(dir, time.Now(), boot.Start()) || repairDue(dir, time.Now(), loadConfig().Enabled, rulesInPlace)
+	refreshErr := refreshOrRecheck(dir, due, refresh, writeStatus)
 	if !installedBundle() {
 		return refreshErr
 	}

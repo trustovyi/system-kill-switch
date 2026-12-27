@@ -13,6 +13,7 @@ type Plan struct {
 	ExtraIfces []string       // доп. имена/шаблоны VPN-интерфейсов (Linux/macOS)
 	Direct     []netip.Prefix // сети стран «напрямую» (Россия и т.д.)
 	DirectFile string         // macOS: файл с этими сетями для таблицы pf
+	TapAddrs   []netip.Addr   // Windows: адреса адаптеров TAP, см. GenWinOn
 }
 
 func (p Plan) v4() []netip.Prefix { return filter(p.Servers, true) }

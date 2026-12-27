@@ -103,7 +103,9 @@ func (s *Session) ResolveEndpoint(ctx context.Context) []string {
 }
 
 func (s *Session) Activate(ctx context.Context, key string) (bool, error) {
+	s.mu.Lock()
 	client := s.client
+	s.mu.Unlock()
 	// A new binding needs a fresh read grant even when country data is unchanged.
 	response, err := client.Activate(ctx, key)
 	if err != nil {
@@ -203,7 +205,18 @@ func (s *Session) SavePreferences(prefs Preferences) error {
 	return nil
 }
 
-func (s *Session) Device() Device { return s.client.device }
+func (s *Session) Device() Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.client.device
+}
+
+// SetAppVersion: the program file can answer later than the window opens.
+func (s *Session) SetAppVersion(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.client.device.AppVersion = version
+}
 func (s *Session) GeoPath() string {
 	if s.store.path == "" {
 		return ""
