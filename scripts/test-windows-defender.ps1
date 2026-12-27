@@ -15,6 +15,12 @@ Set-Service WinDefend -StartupType Automatic -ErrorAction SilentlyContinue; Star
 $pref = Again { Get-MpPreference }
 foreach ($p in $pref.ExclusionPath) { if ($p) { Remove-MpPreference -ExclusionPath $p } }
 Again { Set-MpPreference -DisableRealtimeMonitoring $false -DisableIOAVProtection $false -DisableBehaviorMonitoring $false -DisableBlockAtFirstSeen $false -DisableScriptScanning $false -MAPSReporting Advanced -SubmitSamplesConsent SendAllSamples -ErrorAction Stop }
+# Машины GitHub с Windows 11 зависают и без нашей программы: Защитник принимает за вирус их собственный provjobd.exe.
+# Исключён только этот файл самой машины. Для System Kill Switch исключений нет, ниже это проверяется.
+Again { Add-MpPreference -ExclusionPath "$env:TEMP\provjobd*", "$env:LOCALAPPDATA\Temp\provjobd*" -ErrorAction Stop }
+$ex = Get-MpPreference; $all = @($ex.ExclusionPath) + @($ex.ExclusionProcess) + @($ex.ExclusionExtension) | Where-Object { $_ }
+Write-Host "  исключения Защитника: $($all -join '; ')"
+if ($all | Where-Object { $_ -notmatch 'provjobd' }) { throw 'лишние исключения Защитника' }
 try { Update-MpSignature -ErrorAction Stop } catch { Write-Host "  сигнатуры: $_" }
 Wait-For { $d = Defender; $d.RealTimeProtectionEnabled -and $d.BehaviorMonitorEnabled -and $d.IoavProtectionEnabled } 120 'защита в реальном времени и слежение за поведением включены'
 $d = Defender; Write-Host "  движок $($d.AMEngineVersion), сигнатуры $($d.AntivirusSignatureVersion)"
