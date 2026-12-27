@@ -67,6 +67,7 @@ function New-Tap([string]$name) {
   if (-not $a) { throw 'TAP adapter did not appear' }
   Rename-NetAdapter -Name $a.Name -NewName $name; [Tap]::Plug($a.InterfaceGuid); Start-Sleep 2
 }
+$script:from = @{}
 # Адрес и маршрут: соединения к $prefix уходят через этот адаптер, и это проверено.
 function Set-Path([string]$name, [string]$ip, [string]$prefix) {
   $i = (Get-NetAdapter -Name $name).ifIndex
@@ -74,15 +75,19 @@ function Set-Path([string]$name, [string]$ip, [string]$prefix) {
   Get-NetIPAddress -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object IPAddress -ne $ip | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
   if (-not (Get-NetIPAddress -InterfaceIndex $i -IPAddress $ip -ErrorAction SilentlyContinue)) { New-NetIPAddress -InterfaceIndex $i -IPAddress $ip -PrefixLength 24 | Out-Null }
   if (-not (Get-NetRoute -InterfaceIndex $i -DestinationPrefix $prefix -ErrorAction SilentlyContinue)) { New-NetRoute -InterfaceIndex $i -DestinationPrefix $prefix -NextHop '0.0.0.0' -PolicyStore ActiveStore | Out-Null }
+  $script:from[($prefix -replace $(if ($prefix -match '/24$') { '\.0/24$' } else { '\.0\.0/\d+$' })) + '.'] = $ip
   $to = $prefix -replace '\.0/.*', '.1'
   for ($n = 0; $n -lt 30; $n++) { $r = Find-NetRoute -RemoteIPAddress $to -ErrorAction SilentlyContinue; if ($r -and $r[0].InterfaceIndex -eq $i -and $r[0].IPAddress -eq $ip) { return }; Start-Sleep -Milliseconds 500 }
   Get-NetIPAddress -InterfaceIndex $i | Format-Table IPAddress, AddressState | Out-Host
   throw "$to does not go through $name"
 }
+# Соединение привязано к адресу адаптера: на том конце никого нет, и без привязки Windows после
+# первой неудачи сама уводит соединение на другой адаптер.
 # blocked: брандмауэр отказал сразу. open: пакеты ушли в адаптер, ответа нет или он другой.
 function Try-Connect([string]$ip) {
   $s = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
   try {
+    foreach ($k in $script:from.Keys) { if ($ip.StartsWith($k)) { $s.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Parse($script:from[$k]), 0)) } }
     $t = $s.ConnectAsync($ip, 443)
     try { $done = $t.Wait(2500) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.SocketErrorCode -eq 'AccessDenied') { return 'blocked' }; return "open ($($e.SocketErrorCode))" }
     if ($done) { 'open (connected)' } else { 'open (timeout)' }

@@ -334,6 +334,7 @@ func turnOn(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	defer lockRules()()
 	fresh := !backendActiveFn()
 	if err := applyProtection(p); err != nil {
 		return err
@@ -378,9 +379,13 @@ func turnOn(cfg Config) error {
 }
 
 func turnOff() error {
-	// The decision is saved first: a refresh running right now must not bring the rules back.
+	// The decision is saved first: a refresh running right now sees it and does not bring the rules back.
 	cfg := loadConfigFn()
 	was := cfg.Enabled
+	cfg.Enabled = false
+	_ = saveConfigFn(cfg)
+	defer lockRules()()
+	cfg = loadConfigFn()
 	cfg.Enabled = false
 	saveErr := saveConfigFn(cfg)
 	if err := backendOffFn(); err != nil {
@@ -452,7 +457,14 @@ func restoreSaved(cfg Config) error {
 func refreshReady(cfg Config) error {
 	ts := time.Now().Format("2006-01-02 15:04:05")
 	if !backendActiveFn() {
-		if err := restoreSaved(cfg); err != nil {
+		unlock := lockRules()
+		if !loadConfigFn().Enabled {
+			defer unlock()
+			return stillOff()
+		}
+		err := restoreSaved(cfg)
+		unlock()
+		if err != nil {
 			fmt.Println(ts, "Сохранённые правила не вернулись:", err)
 		} else {
 			fmt.Println(ts, "Сохранённые правила возвращены")
@@ -476,6 +488,7 @@ func refreshReady(cfg Config) error {
 	if err != nil {
 		return err
 	}
+	defer lockRules()()
 	if !loadConfigFn().Enabled {
 		return stillOff()
 	}
