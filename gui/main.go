@@ -203,6 +203,14 @@ func (u *ui) updateElapsed() {
 	u.elapsed.Show()
 }
 
+// coreMissing: started from inside the archive, or an antivirus took the second file away. The window alone can't protect.
+const coreMissing = "Распакуйте архив полностью и запустите из папки"
+
+func coreFound() bool {
+	info, err := os.Stat(corePath())
+	return err == nil && info.Mode().IsRegular()
+}
+
 // corePath — ядро лежит рядом с окном (в .app — в Contents/MacOS).
 func corePath() string {
 	exe, _ := os.Executable()
@@ -269,6 +277,7 @@ type ui struct {
 	session *license.Session
 	status  func() Status
 	core    func(string, ...string) (string, error)
+	hasCore func() bool // nil in tests that don't look at the second file
 	st      Status
 
 	requesting, busy                     bool
@@ -326,6 +335,7 @@ func main() {
 	app.SetMetadata(fyne.AppMetadata{ID: "io.github.systemkillswitch", Name: "System Kill Switch", Icon: appIcon})
 	a := app.New()
 	u := newUI(a, license.ConfiguredClient(device()), license.UserStore(), readStatus, runElevated)
+	u.hasCore = coreFound
 	u.setupTray()
 	stop := make(chan struct{})
 	if runtime.GOOS == "linux" {
@@ -503,6 +513,8 @@ const brokenTitle = "Защита не работает"
 // canRepair: the button puts the rules back instead of switching off what is not working.
 func (u *ui) canRepair() bool { return u.st.broken() && u.licenseStatus() == license.Active }
 
+func (u *ui) noCore() bool { return u.hasCore != nil && !u.hasCore() }
+
 func (u *ui) running() bool { return u.st.Enabled || u.st.Active }
 
 func (u *ui) render() {
@@ -586,8 +598,9 @@ func (u *ui) render() {
 			u.advanced.win.Close()
 		}
 	}
-	enabled(u.activate, !u.requesting)
-	enabled(u.key, !u.requesting)
+	noCore := u.noCore()
+	enabled(u.activate, !u.requesting && !noCore)
+	enabled(u.key, !u.requesting && !noCore)
 	visible(u.action, licensed || running || u.st.unreadable)
 	u.toggle.SetText("Включить")
 	u.toggle.Importance = widget.HighImportance
@@ -603,7 +616,7 @@ func (u *ui) render() {
 		u.toggle.SetText("Проверить статус")
 	}
 	missingGeo := status == license.Active && len(view.Settings.Direct) > 0 && view.GeoVersion == ""
-	canToggle := !u.busy && (u.st.unreadable || running || (status == license.Active && !missingGeo))
+	canToggle := !u.busy && !noCore && (u.st.unreadable || running || (status == license.Active && !missingGeo))
 	enabled(u.toggle, canToggle)
 	visible(u.applySettings, len(pendingArgs(view, u.st, u.session.CanRefresh())) != 0)
 	enabled(u.applySettings, !u.busy && !u.requesting)
@@ -628,6 +641,9 @@ func (u *ui) render() {
 		errText = strings.Replace(errText, ". ", ".\n", 1)
 	case license.ErrKeyNotFound.Error(), license.ErrLimit.Error(), license.ErrRevoked.Error():
 		errText = strings.Replace(errText, " — ", " —\n", 1)
+	}
+	if noCore {
+		errText = coreMissing
 	}
 	u.errLabel.SetText(errText)
 	visible(u.errLabel, errText != "")
@@ -700,7 +716,7 @@ func enabled(obj disableable, allow bool) {
 }
 
 func (u *ui) activateKey() {
-	if u.requesting || u.licenseStatus() != "" {
+	if u.requesting || u.noCore() || u.licenseStatus() != "" {
 		return
 	}
 	input := u.key.Text
