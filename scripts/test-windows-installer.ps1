@@ -153,7 +153,7 @@ Check-Installed $NewVersion
 Check-Service $NewVersion
 Stop-Watch $w
 $after = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
-Check ($after.enabled -and ($after.servers -join) -eq ($before.servers -join) -and $after.allow_lan -eq $before.allow_lan) 'настройки и включённая защита сохранились'
+Check ($after.enabled -and ($after.servers -join ',') -eq ($before.servers -join ',') -and $after.allow_lan -eq $before.allow_lan) 'настройки и включённая защита сохранились'
 Check (-not (Test-Path "$data\systemkillswitch.exe")) 'старой копии службы нет'
 Check (Blocked) 'защита работает'
 Check ((Get-Content "$user\probe.txt") -eq 'user settings') 'ключ и личные настройки не тронуты'
