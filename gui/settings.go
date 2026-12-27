@@ -381,6 +381,13 @@ func (u *ui) onToggle() {
 		u.render()
 		return
 	}
+	if u.archiveCopy() {
+		// Without the installer Windows has no entry in "Installed apps" to remove the program with.
+		u.coreError = installerHint
+		u.render()
+		u.offerInstaller()
+		return
+	}
 	if mustMove() {
 		u.offerMoveFromUI()
 		return

@@ -11,6 +11,7 @@ import (
 
 	"github.com/trustovyi/system-kill-switch/internal/update"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var windowsBundleNames = []string{"systemkillswitch.exe", "systemkillswitch-app.exe"}
@@ -109,7 +110,21 @@ func installPackage(file, v string, commit func() error) error {
 		return err
 	}
 	ensureBundleShortcut()
+	recordInstalledVersion(v)
 	return nil
+}
+
+// uninstallKey is written by the installer. A copy from the old archive has none.
+const uninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SystemKillSwitch_is1`
+
+// recordInstalledVersion keeps the version in Windows "Installed apps" right after an auto-update.
+func recordInstalledVersion(v string) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, uninstallKey, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	_ = k.SetStringValue("DisplayVersion", v)
 }
 
 // migrateWindowsBundle copies systemkillswitch.exe and systemkillswitch-app.exe from srcDir into

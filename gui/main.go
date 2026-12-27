@@ -203,9 +203,7 @@ func (u *ui) updateElapsed() {
 	u.elapsed.Show()
 }
 
-// coreMissing: started from inside the archive, or an antivirus took the second file away. The window alone can't protect.
-const coreMissing = "Распакуйте архив полностью и запустите из папки"
-
+// coreFound: false when started from inside an archive, or an antivirus took the second file away. The window alone can't protect.
 func coreFound() bool {
 	info, err := os.Stat(corePath())
 	return err == nil && info.Mode().IsRegular()
@@ -278,7 +276,9 @@ type ui struct {
 	status  func() Status
 	core    func(string, ...string) (string, error)
 	hasCore func() bool // nil in tests that don't look at the second file
-	st      Status
+	// fromArchive: started outside Program Files on Windows, nil elsewhere.
+	fromArchive func() bool
+	st          Status
 
 	requesting, busy                     bool
 	coreMessage, licenseError, coreError string
@@ -643,7 +643,7 @@ func (u *ui) render() {
 		errText = strings.Replace(errText, " — ", " —\n", 1)
 	}
 	if noCore {
-		errText = coreMissing
+		errText = missingCoreText(runtime.GOOS)
 	}
 	u.errLabel.SetText(errText)
 	visible(u.errLabel, errText != "")

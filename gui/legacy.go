@@ -34,8 +34,8 @@ func readLegacyStatus() Status {
 // startLegacyMigrationPrompt detects an active legacy vpnlock installation on first run
 // and offers a zero-gap migration onto System Kill Switch while preserving license binding.
 func (u *ui) startLegacyMigrationPrompt() {
-	if u.running() {
-		return
+	if u.running() || u.archiveCopy() {
+		return // from the archive the installer is offered first
 	}
 	legacy := readLegacyStatus()
 	if legacy.unreadable || (!legacy.Active && !legacy.Enabled) {

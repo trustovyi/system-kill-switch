@@ -7,11 +7,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 func goos() string { return "windows" }
 
 const taskName = "System Kill Switch Refresh"
+
+// cleanupTaskName is created by the uninstaller, see installer/setup.iss.
+const cleanupTaskName = "System Kill Switch Cleanup"
 
 // Правила брандмауэра на Windows переживают перезагрузку сами,
 // задача принимает ручной запрос раз в минуту. Плановая проверка раз в 30 минут.
@@ -28,6 +32,8 @@ func installScheduler() error {
 		exe = filepath.Join(prog, "systemkillswitch.exe")
 	}
 	if prog != "" && isInWinProgramDir(exe, prog) {
+		// Left by an interrupted uninstall, it would take the rules away again.
+		_ = exec.Command("schtasks", "/Delete", "/F", "/TN", cleanupTaskName).Run()
 		if err := ensureStatusDir(configDir()); err != nil {
 			return err
 		}
@@ -38,6 +44,8 @@ func installScheduler() error {
 		if err := createRefreshTask(taskName, exe, "scheduled", "1"); err != nil {
 			return err
 		}
+		allowOnBattery(taskName)
+		recordInstalledVersion(version)
 		if legacy := installedExe(); !sameWinPath(legacy, exe) {
 			_ = os.Remove(legacy)
 		}
@@ -59,6 +67,13 @@ func createRefreshTask(name, exe, action, interval string) error {
 		return fmt.Errorf("schtasks: %v %s", err, out)
 	}
 	return nil
+}
+
+// schtasks.exe creates tasks that never start on battery power.
+func allowOnBattery(name string) {
+	_ = ps("$s = (Get-ScheduledTask -TaskName '" + strings.ReplaceAll(name, "'", "''") + "').Settings\n" +
+		"$s.DisallowStartIfOnBatteries = $false\n$s.StopIfGoingOnBatteries = $false\n" +
+		"Set-ScheduledTask -TaskName '" + strings.ReplaceAll(name, "'", "''") + "' -Settings $s | Out-Null\n")
 }
 
 func uninstallScheduler() error {

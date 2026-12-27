@@ -456,3 +456,17 @@ func TestCleanTaskRegistration(t *testing.T) {
 		}
 	}
 }
+
+// Runs the real update of the copy the installer put into Program Files.
+func TestInstalledUpdate(t *testing.T) {
+	pkg, next := os.Getenv("SKS_INSTALLED_UPDATE"), os.Getenv("SKS_NEXT_VERSION")
+	if pkg == "" || os.Getenv("GITHUB_ACTIONS") != "true" {
+		t.Skip("isolated Windows runner with an installed copy only")
+	}
+	if err := installPackage(pkg, next, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCore(filepath.Join(programDir(), "systemkillswitch.exe"), next); err != nil {
+		t.Fatal(err)
+	}
+}

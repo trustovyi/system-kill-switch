@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"fyne.io/fyne/v2/test"
@@ -20,7 +21,7 @@ func TestNoCoreNoActivation(t *testing.T) {
 	found := false
 	u.hasCore = func() bool { return found }
 	u.render()
-	if !u.errLabel.Visible() || u.errLabel.Text != "Распакуйте архив полностью и запустите из папки" {
+	if !u.errLabel.Visible() || u.errLabel.Text != missingCoreText(runtime.GOOS) {
 		t.Fatalf("message %q", u.errLabel.Text)
 	}
 	if !u.key.Disabled() || !u.activate.Disabled() || !u.toggle.Disabled() {
