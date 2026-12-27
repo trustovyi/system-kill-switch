@@ -109,10 +109,6 @@ $target = 0xC0000200L; $list = @()
 for ($bits = 1; $bits -le 24; $bits++) { $size = 1L -shl (32 - $bits); $net = ($target -bxor $size); $net -= $net % $size
   $list += (@(24, 16, 8, 0 | ForEach-Object { ($net -shr $_) -band 255 }) -join '.') + "/$bits" }
 $allow = $list -join ','
-# У машин Azure есть вторая сторона сетевой карты без TCP/IP: брандмауэр её не принимает.
-Get-NetAdapter -Physical | Where-Object { -not (Get-NetIPInterface -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue) } | ForEach-Object { Write-Host "убираю $($_.Name)"; pnputil.exe /remove-device $_.PnPDeviceID | Out-Host }
-Start-Sleep 3
-Get-NetAdapter -Physical | Format-Table Name, Status, ifIndex | Out-Host
 New-Item -ItemType Directory -Force $user | Out-Null
 Set-Content "$user\probe.txt" 'user settings'
 
@@ -142,6 +138,9 @@ Check-Gone
 Check ((Get-Content "$user\probe.txt") -eq 'user settings') 'личные настройки не тронуты'
 
 Step "4. Установка поверх $OldVersion из архива"
+# У машин Azure есть вторая сторона сетевой карты без TCP/IP. Старая версия на ней не включалась, новой она не мешает.
+Get-NetAdapter -Physical | Where-Object { -not (Get-NetIPInterface -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue) } | ForEach-Object { Write-Host "убираю $($_.Name)"; pnputil.exe /remove-device $_.PnPDeviceID | Out-Host }
+Start-Sleep 3
 $dl = "$env:USERPROFILE\Downloads\sks-old"; Expand-Archive $OldZip $dl
 Turn-On "$dl\System Kill Switch\systemkillswitch.exe"
 Check ((& $core --version) -eq $OldVersion) "$OldVersion перенеслась в Program Files сама"
@@ -156,6 +155,9 @@ Stop-Watch $w
 $after = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
 Check ($after.enabled -and ($after.servers -join ',') -eq ($before.servers -join ',') -and $after.allow_lan -eq $before.allow_lan) 'настройки и включённая защита сохранились'
 Check (-not (Test-Path "$data\systemkillswitch.exe")) 'старой копии службы нет'
+Remove-Item "$data\refresh.try" -ErrorAction SilentlyContinue # не ждать пять минут после прошлой попытки
+Wait-For { @((Get-Item $rulesKey).GetValueNames() | Where-Object { (Get-ItemPropertyValue $rulesKey $_) -match '\|IFType=Wireless\|.*EmbedCtxt=SystemKillSwitch\|' }).Count -gt 0 } 150 'служба заменила старые правила по именам адаптеров на новые'
+Wait-For { $s = Get-Content "$data\status.json" -Raw | ConvertFrom-Json; $s.active -and -not @($s.checks | Where-Object { -not $_.ok }).Count } 100 'все проверки правил пройдены'
 Check (Blocked) 'защита работает'
 Check ((Get-Content "$user\probe.txt") -eq 'user settings') 'ключ и личные настройки не тронуты'
 

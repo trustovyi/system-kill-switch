@@ -206,6 +206,46 @@ jobs:
         if: always()
         with: { name: "installer-logs-${{ matrix.label }}", path: installer-logs }
 
+  adapters-e2e:
+    needs: build-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, label: x64 }
+          - { runner: windows-11-arm, label: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: "test-win-${{ matrix.label }}", path: dist }
+      - name: Protection with disabled, virtual, VPN and late adapters
+        shell: pwsh
+        run: |
+          Expand-Archive dist/System-Kill-Switch-1.0.5-windows-${{ matrix.label }}.zip unpacked
+          ./scripts/test-windows-adapters.ps1 -Core (Resolve-Path 'unpacked/System Kill Switch/systemkillswitch.exe').Path
+
+  installer-screens:
+    needs: build-installer
+    strategy:
+      fail-fast: false
+      matrix: { runner: [windows-latest, windows-11-arm] }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: test-win-setup, path: dist }
+      - name: Click through the installer and the uninstaller
+        shell: pwsh
+        run: ./scripts/test-windows-installer-ui.ps1 -Setup (Resolve-Path dist/System-Kill-Switch-Setup.exe).Path
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "installer-screens-${{ matrix.runner }}", path: screens }
+
   macos-regression:
     runs-on: macos-latest
     timeout-minutes: 20
